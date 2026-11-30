@@ -4,24 +4,28 @@ import traceback
 
 import pyodbc
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import JSONResponse, FileResponse
 from fastapi.exceptions import HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.db import FabricConnectionError
-from app.routers import auth, p2p, ai
+from app.routers import ai, auth, p2p
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO"),
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
-logger = logging.getLogger("orderlens")
+logger = logging.getLogger("procure2pay")
 
-app = FastAPI(title="Order Lens API (Fabric)", version="1.0.0")
+app = FastAPI(title="Procure2Pay API (Microsoft Fabric)", version="1.0.0")
 
 _default_origins = "http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:3000"
-_origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", _default_origins).split(",") if o.strip()]
+_origins = [
+    o.strip()
+    for o in os.getenv("ALLOWED_ORIGINS", _default_origins).split(",")
+    if o.strip()
+]
 
 app.add_middleware(
     CORSMiddleware,
@@ -35,58 +39,74 @@ app.include_router(auth.router)
 app.include_router(p2p.router)
 app.include_router(ai.router)
 
+_DEBUG = os.getenv("P2P_DEBUG", os.getenv("ORDERLENS_DEBUG", "false")).strip().lower() in {"1", "true", "yes"}
 
-_DEBUG = os.getenv("ORDERLENS_DEBUG", "false").strip().lower() in {"1", "true", "yes"}
+
+def _translate_fabric_error(msg: str) -> JSONResponse:
+    """Map Fabric / ODBC errors to the same client-facing messages the
+    Snowflake reference produces for its equivalents."""
+    lowered = msg.lower()
+    if "invalid object name" in lowered or "could not find stored procedure" in lowered:
+        return JSONResponse(
+            status_code=500,
+            content={
+                "detail": (
+                    "A Procure2Pay object is missing. Deploy the Fabric SQL layer first "
+                    "(information-mart views, app tables in sql/fabric/, stored procedures). "
+                    "Details: " + msg
+                )
+            },
+        )
+    if "24559" in lowered or "dml statements are not supported" in lowered:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": (
+                    "This table is a Lakehouse table behind a read-only SQL analytics endpoint. "
+                    "Set the matching ONELAKE_*_PATH so writes go to OneLake, or create the "
+                    "table in the Warehouse. Details: " + msg
+                )
+            },
+        )
+    if "login failed" in lowered or "cannot open server" in lowered:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Could not authenticate to Fabric. Check the managed identity / service principal and its Warehouse permissions."},
+        )
+    if "capacity" in lowered and ("throttl" in lowered or "exceeded" in lowered or "paused" in lowered):
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Fabric capacity is paused or throttled. Ask your admin to resume or scale the capacity."},
+        )
+    return JSONResponse(status_code=503, content={"detail": msg})
 
 
 @app.exception_handler(FabricConnectionError)
 async def handle_fabric_connection_error(request: Request, exc: FabricConnectionError):
-    # db.py already logged the raw pyodbc error + hint with full detail.
-    # This handler just decides what the client sees.
     logger.error("Fabric error on %s: %s", request.url.path, exc)
-    return JSONResponse(status_code=503, content={"detail": str(exc)})
+    return _translate_fabric_error(str(exc))
 
 
 @app.exception_handler(pyodbc.Error)
 async def handle_pyodbc_error(request: Request, exc: pyodbc.Error):
-    # Any pyodbc.Error that reaches here bypassed db.py's translation (e.g. a
-    # driver-level error thrown somewhere else). Log full detail either way.
     logger.exception("Unhandled pyodbc.Error on %s", request.url.path)
-    msg = str(exc)
-    lowered = msg.lower()
-    if "login failed" in lowered or "cannot open server" in lowered:
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "Could not authenticate to Fabric. Check service principal credentials and Warehouse/Lakehouse permissions."},
-        )
-    if "denied on the requested resource" in lowered or "external policy action" in lowered:
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "Fabric denied this operation (read-only endpoint or missing Write permission). See app logs for details."},
-        )
-    return JSONResponse(status_code=503, content={"detail": f"Fabric database error: {msg}"})
+    return _translate_fabric_error(str(exc))
 
 
 @app.exception_handler(RuntimeError)
 async def handle_runtime_error(request: Request, exc: RuntimeError):
     logger.exception("Unhandled RuntimeError on %s", request.url.path)
     msg = str(exc)
-    if "Fabric connection details missing" in msg or "Fabric interactive auth requires" in msg:
+    if "Fabric connection details missing" in msg or "Azure OpenAI is not configured" in msg:
         return JSONResponse(status_code=503, content={"detail": msg})
     return JSONResponse(status_code=500, content={"detail": msg})
 
 
 @app.exception_handler(Exception)
 async def handle_any_error(request: Request, exc: Exception):
-    # Always log the full traceback server-side so it shows up in the console
-    # (previously this handler only returned it in the JSON body, which meant
-    # nothing appeared in terminal/uvicorn logs -- only "500 Internal Server
-    # Error" with no context).
     logger.exception("Unhandled error on %s", request.url.path)
-    content = {"detail": str(exc) or type(exc).__name__, "type": type(exc).__name__}
+    content = {"detail": str(exc) or type(exc).__name__}
     if _DEBUG:
-        # Opt-in only: set ORDERLENS_DEBUG=false in production so raw
-        # tracebacks are never sent to clients.
         content["traceback"] = traceback.format_exc().splitlines()[-15:]
     return JSONResponse(status_code=500, content=content)
 
@@ -100,32 +120,59 @@ def health():
         "static": bool(_static_dir),
         "static_dir": _static_dir,
         "database": os.getenv("FABRIC_DATABASE", ""),
-        "schema": os.getenv("FABRIC_SCHEMA", "dbo"),
+        "schema": os.getenv("FABRIC_SCHEMA", "INFORMATION_MART"),
+        "agent_schema": os.getenv("FABRIC_AGENT_SCHEMA", os.getenv("P2P_AGENT_SCHEMA", "P2P_AGENT")),
     }
 
 
 @app.get("/health/fabric")
 def health_fabric():
-    """Round-trips a trivial query to Fabric so connection issues surface here
-    (with the same FabricConnectionError translation/logging) instead of only
-    on the first real /api/sales/* call."""
+    """Round-trip a trivial query so connection problems surface here."""
     from app.db import run_query
 
     run_query("SELECT 1 AS ok")
     return {"status": "ok", "backend": "fabric"}
 
 
-_static_dir = os.path.join(os.path.dirname(__file__), "..", "static")
-if os.path.isdir(_static_dir):
-    app.mount("/assets", StaticFiles(directory=os.path.join(_static_dir, "assets")), name="assets")
+def _resolve_static_dir() -> str | None:
+    """Find the frontend build dir for Azure (/home/site/wwwroot/static) and local runs."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.normpath(os.path.join(here, "..", "static")),
+        os.path.normpath(os.path.join(os.getcwd(), "static")),
+        "/home/site/wwwroot/static",
+    ]
+    for path in candidates:
+        if os.path.isfile(os.path.join(path, "index.html")):
+            return path
+    return None
+
+
+_static_dir = _resolve_static_dir()
+if _static_dir:
+    _assets = os.path.join(_static_dir, "assets")
+    if os.path.isdir(_assets):
+        app.mount("/assets", StaticFiles(directory=_assets), name="assets")
+
+
+@app.get("/")
+def spa_index():
+    if _static_dir:
+        index = os.path.join(_static_dir, "index.html")
+        if os.path.isfile(index):
+            return FileResponse(index)
+    return JSONResponse(
+        status_code=404,
+        content={"detail": "Frontend not deployed (static/index.html missing)"},
+    )
 
 
 @app.exception_handler(404)
 async def spa_fallback(request: Request, exc: HTTPException):
     path = request.url.path
-    if path.startswith("/api") or path == "/health":
+    if path.startswith("/api") or path.startswith("/health"):
         return JSONResponse(status_code=404, content={"detail": "Not found"})
-    if os.path.isdir(_static_dir):
+    if _static_dir:
         index = os.path.join(_static_dir, "index.html")
         if os.path.isfile(index):
             return FileResponse(index)

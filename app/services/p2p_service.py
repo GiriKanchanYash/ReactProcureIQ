@@ -1,3 +1,16 @@
+"""Procure-to-Pay domain queries (Microsoft Fabric).
+
+Functional port of the Snowflake reference ``p2p_service.py``. Every query
+reads the same information-mart worklist views, so the app and the agents can
+never disagree about what is in a queue. Differences are T-SQL dialect only:
+
+* ``GROUP BY 1`` -> explicit expressions, ``TO_CHAR`` -> ``CONVERT(char(7), .., 126)``
+* ``DATE_TRUNC('week', ..)`` -> Monday-anchored date arithmetic
+* ``x ASC NULLS LAST`` -> ``CASE WHEN x IS NULL THEN 1 ELSE 0 END, x ASC``
+* ``AVG`` over integer / bit flags is cast to FLOAT (T-SQL AVG(int) truncates)
+* ``CALL proc(..)`` -> ``EXEC proc ..``
+"""
+
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
@@ -5,28 +18,46 @@ from datetime import date, timedelta
 from typing import Any
 
 from app.db import (
-    IM,
+    LazyObject,
     cache_get,
     cache_set,
     esc,
+    get_connection,
     run_query,
     run_query_on_conn,
-    get_connection,
+)
+from app.services import app_state
+
+INVOICE_VW = LazyObject("INVOICE_360_VW")
+EXCEPTION_VW = LazyObject("INVOICE_EXCEPTION_WORKLIST_VW")
+MATCH_VW = LazyObject("THREE_WAY_MATCH_EXCEPTION_VW")
+DISCOUNT_VW = LazyObject("DISCOUNT_CAPTURE_WORKLIST_VW")
+PAYRUN_VW = LazyObject("PAYMENT_RUN_WORKLIST_VW")
+CASH_VW = LazyObject("CASH_COMMITMENT_SCHEDULE_VW")
+DUP_VW = LazyObject("DUPLICATE_INVOICE_RISK_VW")
+GRIR_VW = LazyObject("GRIR_RECONCILIATION_WORKLIST_VW")
+VENDOR_VW = LazyObject("VENDOR_RISK_PROFILE_VW")
+CONCENTRATION_VW = LazyObject("VENDOR_SPEND_CONCENTRATION_VW")
+COMPLIANCE_VW = LazyObject("SPEND_COMPLIANCE_WORKLIST_VW")
+HISTORY_VW = LazyObject("INVOICE_STATUS_HISTORY_VW")
+DPO_VW = LazyObject("WEIGHTED_DAYS_PAYABLE_OUTSTANDING_VW")
+RECEIPT_VW = LazyObject("PO_RECEIPT_PERFORMANCE_VW")
+PROC_PROCESS_PAYMENT = LazyObject("P_PROCESS_INVOICE_PAYMENT")
+PROC_LOAD_PIPELINE = LazyObject("P_LOAD_FULL_DATA_PIPELINE")
+
+#: Snowflake DATE_TRUNC('week', CURRENT_DATE()) - Monday of the current week.
+#: Day 0 (1900-01-01) is a Monday, so flooring the day count to a multiple of 7
+#: is independent of @@DATEFIRST (DATEDIFF(week, ..) is Sunday-based and would
+#: return *next* Monday on Sundays).
+_WEEK_START_TODAY = (
+    "DATEADD(day, (DATEDIFF(day, CAST('19000101' AS date), CAST(GETDATE() AS date)) / 7) * 7, "
+    "CAST('19000101' AS date))"
 )
 
-INVOICE_VW = f"{IM}.INVOICE_360_VW"
-EXCEPTION_VW = f"{IM}.INVOICE_EXCEPTION_WORKLIST_VW"
-MATCH_VW = f"{IM}.THREE_WAY_MATCH_EXCEPTION_VW"
-DISCOUNT_VW = f"{IM}.DISCOUNT_CAPTURE_WORKLIST_VW"
-PAYRUN_VW = f"{IM}.PAYMENT_RUN_WORKLIST_VW"
-CASH_VW = f"{IM}.CASH_COMMITMENT_SCHEDULE_VW"
-DUP_VW = f"{IM}.DUPLICATE_INVOICE_RISK_VW"
-GRIR_VW = f"{IM}.GRIR_RECONCILIATION_WORKLIST_VW"
-VENDOR_VW = f"{IM}.VENDOR_RISK_PROFILE_VW"
-CONCENTRATION_VW = f"{IM}.VENDOR_SPEND_CONCENTRATION_VW"
-COMPLIANCE_VW = f"{IM}.SPEND_COMPLIANCE_WORKLIST_VW"
-HISTORY_VW = f"{IM}.INVOICE_STATUS_HISTORY_VW"
-DPO_VW = f"{IM}.WEIGHTED_DAYS_PAYABLE_OUTSTANDING_VW"
+
+def _asc_nulls_last(column: str) -> str:
+    """Snowflake ``col ASC NULLS LAST`` (T-SQL sorts NULLs first on ASC)."""
+    return f"CASE WHEN {column} IS NULL THEN 1 ELSE 0 END, {column} ASC"
 
 
 def _cached(key: str, value: Any) -> Any:
@@ -138,10 +169,13 @@ def get_filters() -> dict:
     specs = {
         "companies": (
             f"""
-            SELECT DISTINCT COMPANY_CODE AS value, COMPANY_NAME AS label
-            FROM {INVOICE_VW}
-            WHERE COMPANY_CODE IS NOT NULL
-            ORDER BY 2
+            SELECT value, label
+            FROM (
+                SELECT DISTINCT COMPANY_CODE AS value, COMPANY_NAME AS label
+                FROM {INVOICE_VW}
+                WHERE COMPANY_CODE IS NOT NULL
+            ) companies
+            ORDER BY CASE WHEN label IS NULL THEN 1 ELSE 0 END, label
             """,
             None,
         ),
@@ -213,12 +247,12 @@ _KPI_SELECT = """
                        THEN COALESCE(INVOICE_AMOUNT_LOCAL, 0) ELSE 0 END), 2)         AS overdue_exposure,
         SUM(CASE WHEN IS_OPEN = 1 AND DAYS_UNTIL_DUE < 0 THEN 1 ELSE 0 END)           AS overdue_invoices,
         SUM(CASE WHEN IS_DISPUTED = 1 THEN 1 ELSE 0 END)                              AS disputed_invoices,
-        ROUND(AVG(DAYS_TO_PAY), 1)                                                    AS avg_days_to_pay,
-        ROUND(AVG(PAID_ON_TIME) * 100, 1)                                             AS on_time_payment_pct,
+        ROUND(AVG(CAST(DAYS_TO_PAY AS FLOAT)), 1)                                                    AS avg_days_to_pay,
+        ROUND(AVG(CAST(PAID_ON_TIME AS FLOAT)) * 100, 1)                                             AS on_time_payment_pct,
         ROUND(100.0 * SUM(CASE WHEN EXCEPTION_CODE = 'NONE' AND EVER_DISPUTED = 0
                                     AND EVER_OVERDUE = 0 THEN 1 ELSE 0 END)
               / NULLIF(COUNT(*), 0), 1)                                               AS first_pass_pct,
-        ROUND(100.0 * SUM(AUTO_PROCESSED) / NULLIF(COUNT(*), 0), 1)                   AS touchless_pct,
+        ROUND(100.0 * SUM(CAST(AUTO_PROCESSED AS INT)) / NULLIF(COUNT(*), 0), 1)                   AS touchless_pct,
         ROUND(100.0 * SUM(CASE WHEN PURCHASE_ORDER_REFERENCE IS NOT NULL THEN 1 ELSE 0 END)
               / NULLIF(COUNT(*), 0), 1)                                               AS po_coverage_pct,
         SUM(CASE WHEN IS_OPEN = 1 AND EXCEPTION_CODE <> 'NONE' THEN 1 ELSE 0 END)     AS exception_invoices,
@@ -287,7 +321,7 @@ def get_summary(
                 CONVERT(char(7), POSTING_DATE, 126) AS month,
                 ROUND(SUM(CASE WHEN IS_CANCELLED = 0 THEN COALESCE(INVOICE_AMOUNT_LOCAL, 0) ELSE 0 END), 2) AS spend,
                 COUNT(*) AS invoice_count,
-                ROUND(AVG(DAYS_TO_PAY), 1) AS avg_days_to_pay
+                ROUND(AVG(CAST(DAYS_TO_PAY AS FLOAT)), 1) AS avg_days_to_pay
             FROM {INVOICE_VW}
             WHERE POSTING_DATE >= '{trend_start}'
               AND POSTING_DATE <= '{end}'
@@ -520,9 +554,9 @@ def get_invoices(
     order = {
         "priority": "PRIORITY_SCORE DESC",
         "amount": "INVOICE_AMOUNT_LOCAL DESC",
-        "due_date": "DUE_DATE ASC",
+        "due_date": _asc_nulls_last("DUE_DATE"),
         "posting_date": "POSTING_DATE DESC",
-        "vendor": "VENDOR_NAME ASC",
+        "vendor": _asc_nulls_last("VENDOR_NAME"),
     }.get(sort, "PRIORITY_SCORE DESC")
 
     specs = {
@@ -653,18 +687,7 @@ def get_invoice_detail(invoice_number: str, company_code: str | None = None) -> 
             """,
             None,
         ),
-        "notes": (
-            f"""
-            SELECT NOTE_ID AS note_id, EXCEPTION_CODE AS exception_code,
-                   RESOLUTION AS resolution, NOTES AS notes,
-                   CREATED_BY AS created_by, CREATED_AT AS created_at
-            FROM {IM}.INVOICE_EXCEPTION_NOTE
-            WHERE INVOICE_NUMBER = '{inv}'
-            ORDER BY CREATED_AT DESC
-            LIMIT 20
-            """,
-            None,
-        ),
+        "notes": (_notes_sql(inv), None),
     }
     res = _run_parallel(specs)
     header = res["header"][0] if res["header"] else None
@@ -677,9 +700,26 @@ def get_invoice_detail(invoice_number: str, company_code: str | None = None) -> 
     })
 
 
+def _notes_sql(inv: str) -> str:
+    t = app_state.INVOICE_EXCEPTION_NOTE
+    return f"""
+            SELECT TOP (20)
+                   {app_state.sel(t, "NOTE_ID", "note_id")},
+                   {app_state.sel(t, "EXCEPTION_CODE", "exception_code")},
+                   {app_state.sel(t, "RESOLUTION", "resolution")},
+                   {app_state.sel(t, "NOTES", "notes")},
+                   {app_state.sel(t, "CREATED_BY", "created_by")},
+                   {app_state.sel(t, "CREATED_AT", "created_at")}
+            FROM {app_state.ref(t)}
+            WHERE INVOICE_NUMBER = '{inv}'
+            ORDER BY created_at DESC
+            """
+
+
 def pay_invoice(invoice_number: str, company_code: str, fiscal_year: str) -> dict:
+    # Snowflake: CALL P_PROCESS_INVOICE_PAYMENT(%s, %s, %s) returning a message.
     rows = run_query(
-        f"EXEC {IM}.P_PROCESS_INVOICE_PAYMENT ?, ?, ?",
+        f"EXEC {PROC_PROCESS_PAYMENT} ?, ?, ?",
         (invoice_number, company_code, fiscal_year),
     )
     message = ""
@@ -699,21 +739,18 @@ def add_invoice_note(
     notes: str | None,
     created_by: str,
 ) -> dict:
-    run_query(
-        f"""
-        INSERT INTO {IM}.INVOICE_EXCEPTION_NOTE
-            (INVOICE_NUMBER, COMPANY_CODE, FISCAL_YEAR, EXCEPTION_CODE, RESOLUTION, NOTES, CREATED_BY)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            invoice_number,
-            company_code,
-            fiscal_year,
-            exception_code,
-            resolution,
-            notes,
-            created_by,
-        ),
+    app_state.insert(
+        app_state.INVOICE_EXCEPTION_NOTE,
+        {
+            "INVOICE_NUMBER": invoice_number,
+            "COMPANY_CODE": company_code,
+            "FISCAL_YEAR": fiscal_year,
+            "EXCEPTION_CODE": exception_code,
+            "RESOLUTION": resolution,
+            "NOTES": notes,
+            "CREATED_BY": created_by,
+            "CREATED_AT": app_state.utcnow(),
+        },
     )
     cache_clear_summary()
     return {"ok": True}
@@ -744,7 +781,7 @@ def get_cash_overview(
                    DISCOUNT_CAPTURABLE AS discount_capturable,
                    BLOCKED_AMOUNT AS blocked_amount
             FROM {CASH_VW}
-            WHERE WEEK_START <= DATEADD(week, {int(weeks)}, DATEADD(week, DATEDIFF(week, 0, GETDATE()), 0))
+            WHERE WEEK_START <= DATEADD(week, {int(weeks)}, {_WEEK_START_TODAY})
             ORDER BY WEEK_START, IS_OVERDUE_CARRYOVER DESC
             """,
             None,
@@ -778,7 +815,7 @@ def get_cash_overview(
             SELECT DISCOUNT_WINDOW_STATUS AS window_status,
                    COUNT(*) AS invoice_count,
                    ROUND(SUM(COALESCE(DISCOUNT_VALUE, 0)), 2) AS discount_value,
-                   ROUND(AVG(ANNUALISED_RETURN_PCT), 1) AS avg_annualised_return_pct
+                   ROUND(AVG(CAST(ANNUALISED_RETURN_PCT AS FLOAT)), 1) AS avg_annualised_return_pct
             FROM {DISCOUNT_VW}
             WHERE 1=1 {company_f}
             GROUP BY DISCOUNT_WINDOW_STATUS
@@ -1017,8 +1054,8 @@ def get_vendors(
         "risk": "RISK_SCORE DESC, TOTAL_SPEND DESC",
         "spend": "TOTAL_SPEND DESC",
         "exposure": "OPEN_EXPOSURE DESC",
-        "delivery": "DELIVERY_ACCURACY_PCT ASC",
-        "name": "VENDOR_NAME ASC",
+        "delivery": _asc_nulls_last("DELIVERY_ACCURACY_PCT"),
+        "name": _asc_nulls_last("VENDOR_NAME"),
     }.get(sort, "RISK_SCORE DESC")
 
     specs = {
@@ -1093,7 +1130,7 @@ def get_vendor_detail(vendor_id: str) -> dict:
             SELECT CONVERT(char(7), POSTING_DATE, 126) AS month,
                    ROUND(SUM(COALESCE(INVOICE_AMOUNT_LOCAL, 0)), 2) AS spend,
                    COUNT(*) AS invoice_count,
-                   ROUND(AVG(DAYS_TO_PAY), 1) AS avg_days_to_pay
+                   ROUND(AVG(CAST(DAYS_TO_PAY AS FLOAT)), 1) AS avg_days_to_pay
             FROM {INVOICE_VW}
             WHERE VENDOR_ID = '{vid}' AND IS_CANCELLED = 0
             GROUP BY CONVERT(char(7), POSTING_DATE, 126)
@@ -1167,25 +1204,14 @@ def get_vendor_detail(vendor_id: str) -> dict:
                    DELIVERY_DELAY_DAYS AS delivery_delay_days,
                    DELIVERED_ON_TIME AS delivered_on_time,
                    ROUND(PO_AMOUNT, 2) AS po_amount
-            FROM {IM}.PO_RECEIPT_PERFORMANCE_VW
+            FROM {RECEIPT_VW}
             WHERE VENDOR_ID = '{vid}' AND FIRST_GR_DATE IS NOT NULL
             ORDER BY FIRST_GR_DATE DESC
             LIMIT 50
             """,
             None,
         ),
-        "watchlist": (
-            f"""
-            SELECT WATCH_ID AS watch_id, REASON_CODE AS reason_code,
-                   RISK_SCORE AS risk_score, NOTES AS notes, STATUS AS status,
-                   ADDED_BY AS added_by, ADDED_AT AS added_at
-            FROM {IM}.VENDOR_WATCHLIST
-            WHERE VENDOR_ID = '{vid}'
-            ORDER BY ADDED_AT DESC
-            LIMIT 10
-            """,
-            None,
-        ),
+        "watchlist": (_watchlist_sql(vid), None),
     }
     res = _run_parallel(specs)
     return _cached(cache_key, {
@@ -1200,6 +1226,28 @@ def get_vendor_detail(vendor_id: str) -> dict:
     })
 
 
+#: Value a new watchlist entry gets for STATUS (Snowflake used a column DEFAULT;
+#: Fabric Warehouse tables have no DEFAULT constraints).
+WATCHLIST_DEFAULT_STATUS = __import__("os").getenv("P2P_WATCHLIST_DEFAULT_STATUS", "ACTIVE")
+
+
+def _watchlist_sql(vid: str) -> str:
+    t = app_state.VENDOR_WATCHLIST
+    return f"""
+            SELECT TOP (10)
+                   {app_state.sel(t, "WATCH_ID", "watch_id")},
+                   {app_state.sel(t, "REASON_CODE", "reason_code")},
+                   {app_state.sel(t, "RISK_SCORE", "risk_score")},
+                   {app_state.sel(t, "NOTES", "notes")},
+                   {app_state.sel(t, "STATUS", "status")},
+                   {app_state.sel(t, "ADDED_BY", "added_by")},
+                   {app_state.sel(t, "ADDED_AT", "added_at")}
+            FROM {app_state.ref(t)}
+            WHERE VENDOR_ID = '{vid}'
+            ORDER BY added_at DESC
+            """
+
+
 def add_vendor_watchlist(
     vendor_id: str,
     reason_code: str | None,
@@ -1207,12 +1255,17 @@ def add_vendor_watchlist(
     risk_score: float | None,
     added_by: str,
 ) -> dict:
-    run_query(
-        f"""
-        INSERT INTO {IM}.VENDOR_WATCHLIST (VENDOR_ID, REASON_CODE, RISK_SCORE, NOTES, ADDED_BY)
-        VALUES (%s, %s, %s, %s, %s)
-        """,
-        (vendor_id, reason_code, risk_score, notes, added_by),
+    app_state.insert(
+        app_state.VENDOR_WATCHLIST,
+        {
+            "VENDOR_ID": vendor_id,
+            "REASON_CODE": reason_code,
+            "RISK_SCORE": risk_score,
+            "NOTES": notes,
+            "STATUS": WATCHLIST_DEFAULT_STATUS,
+            "ADDED_BY": added_by,
+            "ADDED_AT": app_state.utcnow(),
+        },
     )
     cache_clear_summary()
     return {"ok": True}
@@ -1306,7 +1359,8 @@ def cache_clear_summary() -> None:
 
 def refresh_pipeline() -> dict:
     """Re-run the stage -> vault -> dynamic table pipeline, then drop caches."""
-    rows = run_query(f"EXEC {IM}.P_LOAD_FULL_DATA_PIPELINE")
+    # Snowflake: CALL P_LOAD_FULL_DATA_PIPELINE()
+    rows = run_query(f"EXEC {PROC_LOAD_PIPELINE}")
     cache_clear_summary()
     message = str(list(rows[0].values())[0]) if rows else "Pipeline triggered."
     return {"ok": True, "message": message, **get_data_version()}

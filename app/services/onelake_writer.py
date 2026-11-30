@@ -101,7 +101,21 @@ def append_rows(env_var: str, rows: list[dict]) -> None:
             storage = _storage_options()
             dt = DeltaTable(path, storage_options=storage)
             target_schema = dt.schema().to_pyarrow()
-            table = pa.Table.from_pylist(rows, schema=target_schema)
+            # Align the caller's keys with the Delta field names (case-
+            # insensitive), drop keys the table doesn't have and leave the
+            # remaining fields NULL - the same tolerance INSERT gives.
+            by_lower = {f.name.lower(): f.name for f in target_schema}
+            aligned = []
+            for row in rows:
+                out = {name: None for name in by_lower.values()}
+                for key, value in row.items():
+                    name = by_lower.get(str(key).lower())
+                    if name is not None:
+                        if isinstance(value, datetime) and value.tzinfo is None:
+                            value = value.replace(tzinfo=timezone.utc)
+                        out[name] = value
+                aligned.append(out)
+            table = pa.Table.from_pylist(aligned, schema=target_schema)
             write_deltalake(path, table, mode="append", storage_options=storage)
     except OneLakeWriteError:
         raise

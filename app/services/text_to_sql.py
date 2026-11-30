@@ -32,7 +32,7 @@ from app import db
 from app.db import FabricConnectionError, get_connection
 from app.services import schema_catalog
 
-logger = logging.getLogger("orderlens.text_to_sql")
+logger = logging.getLogger("procure2pay.text_to_sql")
 
 MAX_ROWS = 500
 DEFAULT_ROWS = 200
@@ -85,10 +85,15 @@ def _last_identifier(qualified: str) -> str:
     return last.lower()
 
 
-def generate_sql(question: str, llm_complete) -> str:
-    """llm_complete is injected (the caller's _llm_complete) so this module
-    has no dependency on ai_service.py, avoiding a circular import."""
+def generate_sql(question: str, llm_complete, feedback: str = "") -> str:
+    """llm_complete is injected so this module has no dependency on the AI
+    runtime (avoids a circular import). ``feedback`` carries the previous
+    attempt's validation / execution error for one self-correction pass."""
     schema_text = schema_catalog.schema_prompt_text(db.SCHEMA)
+    retry = (
+        f"\nYour previous SQL was rejected with this error - fix it:\n{feedback}\n"
+        if feedback else ""
+    )
     prompt = f"""You are a T-SQL (Microsoft Fabric Warehouse) query generator.
 
 {schema_text}
@@ -100,8 +105,13 @@ Rules (all mandatory):
 - Exactly one statement. No semicolons except optionally one at the very end.
 - Always include an explicit row cap: either "TOP (n)" right after SELECT, or an
   ORDER BY followed by "OFFSET 0 ROWS FETCH NEXT n ROWS ONLY". Use n <= {MAX_ROWS}.
+- T-SQL dialect: no LIMIT, QUALIFY, ILIKE, NULLS LAST or '::' casts. Use GETDATE(),
+  DATEADD/DATEDIFF, CONVERT(char(7), d, 126) for YYYY-MM, and repeat expressions in
+  GROUP BY (no ordinal GROUP BY 1).
+- 0/1 flag and integer columns: use AVG(CAST(col AS FLOAT)) for averages / rates.
+- Prefer aggregated answers (GROUP BY with SUM/COUNT) and order by the main measure DESC.
 - If the question can't be answered from the tables above, output exactly: NO_QUERY
-
+{retry}
 Question: {question}
 
 SQL:"""
@@ -167,7 +177,11 @@ def execute_sql(sql: str) -> list[dict]:
             pass
         cur = conn.cursor()
         cur.execute(sql)
+        while cur.description is None and cur.nextset():
+            pass
         cols = [c[0] for c in cur.description] if cur.description else []
+        if not cols:
+            return []
         rows = cur.fetchmany(MAX_ROWS)
         return [{str(k).lower(): v for k, v in zip(cols, r)} for r in rows]
 
@@ -177,13 +191,28 @@ def run_text_to_sql(question: str, llm_complete) -> dict:
     SqlGenerationError or SqlValidationError/FabricConnectionError on
     failure - the caller (ai_service.copilot_chat) is expected to catch
     these and fall back to the existing keyword-based path."""
-    sql = generate_sql(question, llm_complete)
-    validated = validate_sql(sql)
-    try:
-        rows = execute_sql(validated)
-    except FabricConnectionError:
-        raise
-    except Exception as exc:
-        logger.error("Text-to-SQL execution failed for %r: %s", validated, exc)
-        raise
-    return {"sql": validated, "rows": rows}
+    feedback = ""
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        sql = generate_sql(question, llm_complete, feedback)
+        try:
+            validated = validate_sql(sql)
+        except SqlValidationError as exc:
+            last_exc, feedback = exc, f"{exc}\nSQL was:\n{sql}"
+            logger.warning("Text-to-SQL validation failed (attempt %d): %s", attempt + 1, exc)
+            continue
+        try:
+            rows = execute_sql(validated)
+        except FabricConnectionError as exc:
+            # Connection-level problems are not fixable by rewriting SQL, but a
+            # bad column/object name surfaces the same way - retry once.
+            last_exc, feedback = exc, f"{exc}\nSQL was:\n{validated}"
+            logger.warning("Text-to-SQL execution failed (attempt %d): %s", attempt + 1, exc)
+            continue
+        except Exception as exc:
+            last_exc, feedback = exc, f"{exc}\nSQL was:\n{validated}"
+            logger.warning("Text-to-SQL execution failed (attempt %d): %s", attempt + 1, exc)
+            continue
+        return {"sql": validated, "rows": rows}
+    assert last_exc is not None
+    raise last_exc
