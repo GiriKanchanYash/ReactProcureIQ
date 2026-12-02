@@ -3466,6 +3466,20 @@ verified_queries:
   use_as_onboarding_question: false
   verified_by: Fabric port (review before certifying)
   verified_at: '2026-12-02'
+- name: dpo_vs_on_time_payment
+  question: Are we paying too early? Compare DPO with the on-time payment rate.
+  sql: |
+    SELECT CONVERT(char(7), DATEFROMPARTS(dpo.YEAR, dpo.MONTH, 1), 126) AS month,
+           ROUND(dpo.WEIGHTED_DPO, 1) AS weighted_dpo,
+           ROUND(otp.ON_TIME_PAYMENT_RATE_PCT, 1) AS on_time_payment_pct
+    FROM INFORMATION_MART.WEIGHTED_DAYS_PAYABLE_OUTSTANDING_VW dpo
+    JOIN INFORMATION_MART.ON_TIME_PAYMENT_RATE_VW otp
+      ON dpo.YEAR = otp.YEAR AND dpo.MONTH = otp.MONTH
+    ORDER BY dpo.YEAR DESC, dpo.MONTH DESC
+    OFFSET 0 ROWS FETCH NEXT 12 ROWS ONLY
+  use_as_onboarding_question: false
+  verified_by: Fabric port (review before certifying)
+  verified_at: '2026-12-02'
 - name: spend_by_category
   question: What is our spend by category?
   sql: |
@@ -3484,6 +3498,7 @@ custom_instructions: |
   Never use LIMIT, QUALIFY, ILIKE, NULLS LAST, '::' casts or ordinal GROUP BY; repeat expressions in GROUP BY.
   Cap rows with TOP (n) or ORDER BY ... OFFSET 0 ROWS FETCH NEXT n ROWS ONLY.
   Use GETDATE(), DATEADD, DATEDIFF; CONVERT(char(7), <date>, 126) gives YYYY-MM.
+  Views with YEAR and MONTH columns: label a month with CONVERT(char(7), DATEFROMPARTS(YEAR, MONTH, 1), 126) and sort with ORDER BY YEAR DESC, MONTH DESC. Never CONVERT a number to char: it returns '*'.
   Flag and integer columns: use AVG(CAST(col AS FLOAT)) for rates and averages.
   Money is INVOICE_AMOUNT_LOCAL unless the question asks for document currency. Exclude IS_CANCELLED = 1 from spend.
   'Open' means IS_OPEN = 1; 'overdue' means IS_OPEN = 1 AND DAYS_UNTIL_DUE < 0; 'exception' means EXCEPTION_CODE <> 'NONE'.
