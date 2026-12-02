@@ -1,0 +1,3491 @@
+# ProcureSpendIQ - Procure2Pay semantic model for Microsoft Fabric
+# Generated from Table_Detail.xlsx (INFORMATION_MART, ReactProcureIQ_DW) on 2026-12-02.
+# Used by app/services/schema_catalog.py to ground Copilot text-to-SQL
+# (Fabric counterpart of Snowflake Cortex Analyst's P2P_SEMANTIC_MODEL.yaml).
+# Structure follows the Cortex Analyst semantic-model spec; verified query SQL
+# is Fabric T-SQL against physical view names.
+# Only *_VW analytical views are exposed. *_D tables duplicate them, and app
+# tables (insights, history, logs) are never queried by the Copilot.
+
+name: procure2pay
+description: 'Procure-to-pay semantic model for ProcureSpendIQ on Microsoft Fabric (Warehouse ReactProcureIQ_DW,
+  schema INFORMATION_MART). Fabric counterpart of the Snowflake Cortex Analyst model P2P_SEMANTIC_MODEL.yaml: it
+  grounds the Copilot''s natural-language to T-SQL answers.'
+tables:
+- name: invoices
+  description: 'One row per supplier invoice: vendor, company, plant, PO reference, amounts, all key dates, status,
+    aging, three-way-match result, exception code, discount terms and payment outcome. The primary fact for spend,
+    payables exposure, overdue, payment performance and exception KPIs. Prefer this view for any invoice-level question.'
+  synonyms:
+  - invoice
+  - AP invoice
+  - supplier invoice
+  - payables
+  - spend
+  - accounts payable
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: INVOICE_360_VW
+  primary_key:
+    columns:
+    - INVOICE_NUMBER
+    - COMPANY_CODE
+    - FISCAL_YEAR
+  dimensions:
+  - name: invoice_number
+    expr: INVOICE_NUMBER
+    data_type: int
+    description: Invoice number.
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: fiscal_year
+    expr: FISCAL_YEAR
+    data_type: int
+    description: Fiscal year of the invoice.
+  - name: plant_code
+    expr: PLANT_CODE
+    data_type: int
+    description: Plant code.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: purchase_order_reference
+    expr: PURCHASE_ORDER_REFERENCE
+    data_type: int
+    description: PO number referenced on the invoice; NULL means a non-PO invoice.
+    synonyms:
+    - PO
+    - PO number
+  - name: vendor_name
+    expr: VENDOR_NAME
+    data_type: varchar
+    description: Vendor (supplier) name.
+    synonyms:
+    - supplier
+    - vendor
+  - name: vendor_country
+    expr: VENDOR_COUNTRY
+    data_type: varchar
+    description: Vendor country code.
+  - name: vendor_industry
+    expr: VENDOR_INDUSTRY
+    data_type: varchar
+    description: Vendor industry sector.
+  - name: vendor_posting_block
+    expr: VENDOR_POSTING_BLOCK
+    data_type: varchar
+    description: Vendor posting block flag.
+  - name: company_name
+    expr: COMPANY_NAME
+    data_type: varchar
+    description: Company name.
+    synonyms:
+    - company
+    - entity
+  - name: plant_name
+    expr: PLANT_NAME
+    data_type: varchar
+    description: Plant name.
+  - name: region
+    expr: REGION
+    data_type: int
+    description: Region code.
+  - name: currency
+    expr: CURRENCY
+    data_type: varchar
+    description: Currency of the amounts.
+  - name: document_type
+    expr: DOCUMENT_TYPE
+    data_type: varchar
+    description: Accounting document type.
+  - name: spend_category
+    expr: SPEND_CATEGORY
+    data_type: varchar
+    description: Spend category.
+    synonyms:
+    - category
+  - name: purchasing_org
+    expr: PURCHASING_ORG
+    data_type: int
+    description: Purchasing organisation.
+  - name: purchasing_group
+    expr: PURCHASING_GROUP
+    data_type: int
+    description: Purchasing group (buyer team).
+  - name: clearing_document
+    expr: CLEARING_DOCUMENT
+    data_type: int
+    description: Payment clearing document number.
+  - name: gl_account
+    expr: GL_ACCOUNT
+    data_type: int
+    description: General ledger account.
+  - name: payment_terms
+    expr: PAYMENT_TERMS
+    data_type: varchar
+    description: Payment terms code.
+  - name: invoice_status
+    expr: INVOICE_STATUS
+    data_type: varchar
+    description: Current invoice status.
+  - name: status_notes
+    expr: STATUS_NOTES
+    data_type: varchar
+    description: Notes on the latest status.
+  - name: status_sequence_nbr
+    expr: STATUS_SEQUENCE_NBR
+    data_type: int
+    description: Sequence number of the current status.
+  - name: ever_disputed
+    expr: EVER_DISPUTED
+    data_type: int
+    description: '1 if the invoice was ever disputed. Values: 0 or 1.'
+  - name: ever_overdue
+    expr: EVER_OVERDUE
+    data_type: int
+    description: '1 if the invoice was ever overdue. Values: 0 or 1.'
+  - name: auto_processed
+    expr: AUTO_PROCESSED
+    data_type: int
+    description: '1 if the invoice went through without manual touch (touchless). Values: 0 or 1.'
+  - name: is_open
+    expr: IS_OPEN
+    data_type: int
+    description: '1 if the invoice is unpaid and open. Values: 0 or 1.'
+  - name: is_paid
+    expr: IS_PAID
+    data_type: int
+    description: '1 if the invoice is paid. Values: 0 or 1.'
+  - name: is_cancelled
+    expr: IS_CANCELLED
+    data_type: int
+    description: '1 if the invoice is cancelled. Exclude cancelled invoices from spend. Values: 0 or 1.'
+  - name: is_disputed
+    expr: IS_DISPUTED
+    data_type: int
+    description: '1 if the invoice is currently disputed. Values: 0 or 1.'
+  - name: paid_on_time
+    expr: PAID_ON_TIME
+    data_type: int
+    description: '1 if the invoice was paid on or before the due date. Values: 0 or 1.'
+  - name: aging_bucket
+    expr: AGING_BUCKET
+    data_type: varchar
+    description: Due-date aging band of the invoice.
+    sample_values:
+    - NOT_YET_DUE
+    - 1_30_PAST_DUE
+    - 31_60_PAST_DUE
+    - 61_90_PAST_DUE
+    - OVER_90_PAST_DUE
+  - name: match_status
+    expr: MATCH_STATUS
+    data_type: varchar
+    description: Three-way-match result for the invoice.
+  - name: exception_code
+    expr: EXCEPTION_CODE
+    data_type: varchar
+    description: Exception blocking the invoice; 'NONE' means no exception.
+    sample_values:
+    - NONE
+  - name: priority_band
+    expr: PRIORITY_BAND
+    data_type: varchar
+    description: 'Action priority: ACT_NOW, PLAN_THIS_WEEK or MONITOR.'
+    sample_values:
+    - ACT_NOW
+    - PLAN_THIS_WEEK
+    - MONITOR
+  time_dimensions:
+  - name: po_delivery_date
+    expr: PO_DELIVERY_DATE
+    data_type: date
+    description: Scheduled delivery date on the PO.
+  - name: posting_date
+    expr: POSTING_DATE
+    data_type: date
+    description: Invoice posting date. Default date for spend trends and period filters.
+    synonyms:
+    - invoice date
+    - booking date
+  - name: document_date
+    expr: DOCUMENT_DATE
+    data_type: date
+    description: Invoice document date.
+  - name: invoice_receipt_date
+    expr: INVOICE_RECEIPT_DATE
+    data_type: date
+    description: Date the invoice was received.
+  - name: baseline_date
+    expr: BASELINE_DATE
+    data_type: date
+    description: Payment terms baseline date.
+  - name: due_date
+    expr: DUE_DATE
+    data_type: date
+    description: Net due date.
+  - name: payment_date
+    expr: PAYMENT_DATE
+    data_type: date
+    description: Date the invoice was paid.
+  - name: first_status_date
+    expr: FIRST_STATUS_DATE
+    data_type: date
+    description: Date of the first status event.
+  - name: last_status_date
+    expr: LAST_STATUS_DATE
+    data_type: date
+    description: Date of the latest status event.
+  - name: discount_deadline
+    expr: DISCOUNT_DEADLINE
+    data_type: date
+    description: Last date to pay and still get the discount.
+  facts:
+  - name: invoice_amount_local
+    expr: INVOICE_AMOUNT_LOCAL
+    data_type: float
+    description: Invoice amount in local (company) currency. The main money measure.
+    synonyms:
+    - amount
+    - invoice value
+    - spend
+  - name: po_amount
+    expr: PO_AMOUNT
+    data_type: float
+    description: Purchase-order (line) amount.
+  - name: po_total_amount
+    expr: PO_TOTAL_AMOUNT
+    data_type: float
+    description: Total value of the whole PO.
+  - name: po_qty_remaining
+    expr: PO_QTY_REMAINING
+    data_type: int
+    description: PO quantity still to be delivered.
+  - name: aging_days
+    expr: AGING_DAYS
+    data_type: int
+    description: Days since the invoice baseline date.
+  - name: discount_percent
+    expr: DISCOUNT_PERCENT
+    data_type: float
+    description: Early-payment discount percent from the payment terms.
+  - name: discount_days
+    expr: DISCOUNT_DAYS
+    data_type: int
+    description: Days within which the discount applies.
+  - name: net_due_days
+    expr: NET_DUE_DAYS
+    data_type: int
+    description: Net payment days from the terms.
+  - name: status_event_count
+    expr: STATUS_EVENT_COUNT
+    data_type: int
+    description: Number of status events.
+  - name: duplicate_payment_amount
+    expr: DUPLICATE_PAYMENT_AMOUNT
+    data_type: float
+    description: Amount paid twice (already cleared duplicate).
+  - name: days_until_due
+    expr: DAYS_UNTIL_DUE
+    data_type: int
+    description: Days until the due date; negative means overdue.
+    synonyms:
+    - days to due
+  - name: days_to_pay
+    expr: DAYS_TO_PAY
+    data_type: int
+    description: Days from invoice to payment.
+  - name: discount_value
+    expr: DISCOUNT_VALUE
+    data_type: float
+    description: Discount amount if paid by the deadline.
+  - name: po_variance_amount
+    expr: PO_VARIANCE_AMOUNT
+    data_type: float
+    description: Invoice amount minus PO amount.
+  - name: po_variance_pct
+    expr: PO_VARIANCE_PCT
+    data_type: float
+    description: Invoice vs PO variance, in percent.
+  - name: priority_score
+    expr: PRIORITY_SCORE
+    data_type: float
+    description: Priority score; higher means act sooner.
+  metrics:
+  - name: total_spend
+    expr: SUM(CASE WHEN IS_CANCELLED = 0 THEN COALESCE(INVOICE_AMOUNT_LOCAL, 0) ELSE 0 END)
+    description: Spend excluding cancelled invoices.
+    synonyms:
+    - spend
+    - total spend
+  - name: open_exposure
+    expr: SUM(CASE WHEN IS_OPEN = 1 THEN COALESCE(INVOICE_AMOUNT_LOCAL, 0) ELSE 0 END)
+    description: Unpaid invoice value.
+    synonyms:
+    - open payables
+    - outstanding
+  - name: overdue_exposure
+    expr: SUM(CASE WHEN IS_OPEN = 1 AND DAYS_UNTIL_DUE < 0 THEN COALESCE(INVOICE_AMOUNT_LOCAL, 0) ELSE 0 END)
+    description: Unpaid value past due date.
+    synonyms:
+    - overdue
+    - past due
+  - name: exception_exposure
+    expr: SUM(CASE WHEN IS_OPEN = 1 AND EXCEPTION_CODE <> 'NONE' THEN COALESCE(INVOICE_AMOUNT_LOCAL, 0) ELSE 0 END)
+    description: Open value blocked by an exception.
+    synonyms:
+    - blocked by exceptions
+  - name: discount_available
+    expr: SUM(CASE WHEN IS_OPEN = 1 AND DISCOUNT_PERCENT > 0 AND DISCOUNT_DEADLINE >= CAST(GETDATE() AS date) THEN
+      COALESCE(DISCOUNT_VALUE, 0) ELSE 0 END)
+    description: Discount still capturable on open invoices.
+  - name: discount_missed
+    expr: SUM(CASE WHEN IS_OPEN = 1 AND DISCOUNT_PERCENT > 0 AND DISCOUNT_DEADLINE < CAST(GETDATE() AS date) THEN
+      COALESCE(DISCOUNT_VALUE, 0) ELSE 0 END)
+    description: Discount lost on open invoices whose window expired.
+  - name: duplicate_payment_amount
+    expr: SUM(COALESCE(DUPLICATE_PAYMENT_AMOUNT, 0))
+    description: Amount paid twice.
+  - name: avg_days_to_pay
+    expr: AVG(CAST(DAYS_TO_PAY AS FLOAT))
+    description: Average days from invoice to payment.
+  - name: on_time_payment_pct
+    expr: AVG(CAST(PAID_ON_TIME AS FLOAT)) * 100
+    description: Share of invoices paid on time, in percent.
+  - name: first_pass_pct
+    expr: 100.0 * SUM(CASE WHEN EXCEPTION_CODE = 'NONE' AND EVER_DISPUTED = 0 AND EVER_OVERDUE = 0 THEN 1 ELSE 0
+      END) / NULLIF(COUNT(*), 0)
+    description: Share of invoices processed with no exception, dispute or overdue, in percent.
+  - name: touchless_pct
+    expr: 100.0 * SUM(CAST(AUTO_PROCESSED AS INT)) / NULLIF(COUNT(*), 0)
+    description: Share of invoices processed without manual touch, in percent.
+  - name: po_coverage_pct
+    expr: 100.0 * SUM(CASE WHEN PURCHASE_ORDER_REFERENCE IS NOT NULL THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0)
+    description: Share of invoices that reference a PO, in percent.
+  filters:
+  - name: open_invoices
+    expr: IS_OPEN = 1
+    description: Unpaid invoices.
+  - name: overdue_invoices
+    expr: IS_OPEN = 1 AND DAYS_UNTIL_DUE < 0
+    description: Unpaid invoices past their due date.
+  - name: with_exception
+    expr: EXCEPTION_CODE <> 'NONE'
+    description: Invoices carrying an exception.
+  - name: not_cancelled
+    expr: IS_CANCELLED = 0
+    description: Exclude cancelled invoices (always for spend).
+  - name: non_po
+    expr: PURCHASE_ORDER_REFERENCE IS NULL
+    description: Invoices without a PO.
+- name: invoice_exceptions
+  description: Open invoices that carry an exception (EXCEPTION_CODE <> 'NONE') and need AP action, with priority
+    band/score, aging and the reason. The queue behind the Invoice Exception agent.
+  synonyms:
+  - exceptions
+  - blocked invoices
+  - exception queue
+  - AP worklist
+  - where is AP stuck
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: INVOICE_EXCEPTION_WORKLIST_VW
+  primary_key:
+    columns:
+    - INVOICE_NUMBER
+    - COMPANY_CODE
+    - FISCAL_YEAR
+  dimensions:
+  - name: invoice_number
+    expr: INVOICE_NUMBER
+    data_type: int
+    description: Invoice number.
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: company_name
+    expr: COMPANY_NAME
+    data_type: varchar
+    description: Company name.
+    synonyms:
+    - company
+    - entity
+  - name: fiscal_year
+    expr: FISCAL_YEAR
+    data_type: int
+    description: Fiscal year of the invoice.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: vendor_name
+    expr: VENDOR_NAME
+    data_type: varchar
+    description: Vendor (supplier) name.
+    synonyms:
+    - supplier
+    - vendor
+  - name: purchase_order_reference
+    expr: PURCHASE_ORDER_REFERENCE
+    data_type: int
+    description: PO number referenced on the invoice; NULL means a non-PO invoice.
+    synonyms:
+    - PO
+    - PO number
+  - name: spend_category
+    expr: SPEND_CATEGORY
+    data_type: varchar
+    description: Spend category.
+    synonyms:
+    - category
+  - name: currency
+    expr: CURRENCY
+    data_type: varchar
+    description: Currency of the amounts.
+  - name: aging_bucket
+    expr: AGING_BUCKET
+    data_type: varchar
+    description: Due-date aging band of the invoice.
+    sample_values:
+    - NOT_YET_DUE
+    - 1_30_PAST_DUE
+    - 31_60_PAST_DUE
+    - 61_90_PAST_DUE
+    - OVER_90_PAST_DUE
+  - name: invoice_status
+    expr: INVOICE_STATUS
+    data_type: varchar
+    description: Current invoice status.
+  - name: status_notes
+    expr: STATUS_NOTES
+    data_type: varchar
+    description: Notes on the latest status.
+  - name: match_status
+    expr: MATCH_STATUS
+    data_type: varchar
+    description: Three-way-match result for the invoice.
+  - name: exception_code
+    expr: EXCEPTION_CODE
+    data_type: varchar
+    description: Exception blocking the invoice; 'NONE' means no exception.
+    sample_values:
+    - NONE
+  - name: priority_band
+    expr: PRIORITY_BAND
+    data_type: varchar
+    description: 'Action priority: ACT_NOW, PLAN_THIS_WEEK or MONITOR.'
+    sample_values:
+    - ACT_NOW
+    - PLAN_THIS_WEEK
+    - MONITOR
+  - name: ever_disputed
+    expr: EVER_DISPUTED
+    data_type: int
+    description: '1 if the invoice was ever disputed. Values: 0 or 1.'
+  - name: vendor_posting_block
+    expr: VENDOR_POSTING_BLOCK
+    data_type: varchar
+    description: Vendor posting block flag.
+  - name: exception_reason
+    expr: EXCEPTION_REASON
+    data_type: varchar
+    description: Plain-language reason for the exception.
+  time_dimensions:
+  - name: posting_date
+    expr: POSTING_DATE
+    data_type: date
+    description: Invoice posting date. Default date for spend trends and period filters.
+    synonyms:
+    - invoice date
+    - booking date
+  - name: due_date
+    expr: DUE_DATE
+    data_type: date
+    description: Net due date.
+  - name: discount_deadline
+    expr: DISCOUNT_DEADLINE
+    data_type: date
+    description: Last date to pay and still get the discount.
+  facts:
+  - name: invoice_amount_local
+    expr: INVOICE_AMOUNT_LOCAL
+    data_type: float
+    description: Invoice amount in local (company) currency. The main money measure.
+    synonyms:
+    - amount
+    - invoice value
+    - spend
+  - name: po_amount
+    expr: PO_AMOUNT
+    data_type: float
+    description: Purchase-order (line) amount.
+  - name: po_variance_amount
+    expr: PO_VARIANCE_AMOUNT
+    data_type: float
+    description: Invoice amount minus PO amount.
+  - name: po_variance_pct
+    expr: PO_VARIANCE_PCT
+    data_type: float
+    description: Invoice vs PO variance, in percent.
+  - name: days_until_due
+    expr: DAYS_UNTIL_DUE
+    data_type: int
+    description: Days until the due date; negative means overdue.
+    synonyms:
+    - days to due
+  - name: days_past_due
+    expr: DAYS_PAST_DUE
+    data_type: int
+    description: Days past the due date (0 if not yet due).
+  - name: priority_score
+    expr: PRIORITY_SCORE
+    data_type: float
+    description: Priority score; higher means act sooner.
+  - name: discount_percent
+    expr: DISCOUNT_PERCENT
+    data_type: float
+    description: Early-payment discount percent from the payment terms.
+  - name: discount_value
+    expr: DISCOUNT_VALUE
+    data_type: float
+    description: Discount amount if paid by the deadline.
+  - name: duplicate_payment_amount
+    expr: DUPLICATE_PAYMENT_AMOUNT
+    data_type: float
+    description: Amount paid twice (already cleared duplicate).
+- name: three_way_match
+  description: 'PO vs goods receipt vs invoice comparison per invoice: PO amount, GR and IR amounts, GR/IR balance,
+    variance and match finding.'
+  synonyms:
+  - 3-way match
+  - three way match
+  - match exceptions
+  - price variance
+  - quantity variance
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: THREE_WAY_MATCH_EXCEPTION_VW
+  primary_key:
+    columns:
+    - INVOICE_NUMBER
+    - COMPANY_CODE
+    - FISCAL_YEAR
+  dimensions:
+  - name: invoice_number
+    expr: INVOICE_NUMBER
+    data_type: int
+    description: Invoice number.
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: fiscal_year
+    expr: FISCAL_YEAR
+    data_type: int
+    description: Fiscal year of the invoice.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: vendor_name
+    expr: VENDOR_NAME
+    data_type: varchar
+    description: Vendor (supplier) name.
+    synonyms:
+    - supplier
+    - vendor
+  - name: purchase_order_reference
+    expr: PURCHASE_ORDER_REFERENCE
+    data_type: int
+    description: PO number referenced on the invoice; NULL means a non-PO invoice.
+    synonyms:
+    - PO
+    - PO number
+  - name: first_gr_date
+    expr: FIRST_GR_DATE
+    data_type: varchar
+    description: 'Date of the first goods receipt. Stored as text: use TRY_CAST(FIRST_GR_DATE AS date).'
+  - name: invoice_status
+    expr: INVOICE_STATUS
+    data_type: varchar
+    description: Current invoice status.
+  - name: match_status
+    expr: MATCH_STATUS
+    data_type: varchar
+    description: Three-way-match result for the invoice.
+  - name: priority_band
+    expr: PRIORITY_BAND
+    data_type: varchar
+    description: 'Action priority: ACT_NOW, PLAN_THIS_WEEK or MONITOR.'
+    sample_values:
+    - ACT_NOW
+    - PLAN_THIS_WEEK
+    - MONITOR
+  - name: match_finding
+    expr: MATCH_FINDING
+    data_type: varchar
+    description: Plain-language three-way-match finding.
+  time_dimensions:
+  - name: po_delivery_date
+    expr: PO_DELIVERY_DATE
+    data_type: date
+    description: Scheduled delivery date on the PO.
+  - name: posting_date
+    expr: POSTING_DATE
+    data_type: date
+    description: Invoice posting date. Default date for spend trends and period filters.
+    synonyms:
+    - invoice date
+    - booking date
+  - name: due_date
+    expr: DUE_DATE
+    data_type: date
+    description: Net due date.
+  facts:
+  - name: invoice_amount_local
+    expr: INVOICE_AMOUNT_LOCAL
+    data_type: float
+    description: Invoice amount in local (company) currency. The main money measure.
+    synonyms:
+    - amount
+    - invoice value
+    - spend
+  - name: po_amount
+    expr: PO_AMOUNT
+    data_type: float
+    description: Purchase-order (line) amount.
+  - name: po_total_amount
+    expr: PO_TOTAL_AMOUNT
+    data_type: float
+    description: Total value of the whole PO.
+  - name: po_variance_amount
+    expr: PO_VARIANCE_AMOUNT
+    data_type: float
+    description: Invoice amount minus PO amount.
+  - name: po_variance_pct
+    expr: PO_VARIANCE_PCT
+    data_type: float
+    description: Invoice vs PO variance, in percent.
+  - name: po_qty_remaining
+    expr: PO_QTY_REMAINING
+    data_type: int
+    description: PO quantity still to be delivered.
+  - name: gr_amount
+    expr: GR_AMOUNT
+    data_type: decimal
+    description: Goods-receipt value.
+  - name: ir_amount
+    expr: IR_AMOUNT
+    data_type: decimal
+    description: Invoice-receipt value.
+  - name: grir_balance
+    expr: GRIR_BALANCE
+    data_type: decimal
+    description: GR amount minus IR amount (signed).
+  - name: days_until_due
+    expr: DAYS_UNTIL_DUE
+    data_type: int
+    description: Days until the due date; negative means overdue.
+    synonyms:
+    - days to due
+  - name: priority_score
+    expr: PRIORITY_SCORE
+    data_type: float
+    description: Priority score; higher means act sooner.
+- name: discount_capture
+  description: 'Open invoices with early-payment discount terms: discount value, deadline, days left, annualised
+    return and window status (OPEN / CLOSING within 3 days / EXPIRED). The queue behind the Payment Optimization
+    agent.'
+  synonyms:
+  - early payment discount
+  - discount window
+  - 2/10 net 30
+  - discounts at risk
+  - missed discounts
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: DISCOUNT_CAPTURE_WORKLIST_VW
+  primary_key:
+    columns:
+    - INVOICE_NUMBER
+    - COMPANY_CODE
+    - FISCAL_YEAR
+  dimensions:
+  - name: invoice_number
+    expr: INVOICE_NUMBER
+    data_type: int
+    description: Invoice number.
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: fiscal_year
+    expr: FISCAL_YEAR
+    data_type: int
+    description: Fiscal year of the invoice.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: vendor_name
+    expr: VENDOR_NAME
+    data_type: varchar
+    description: Vendor (supplier) name.
+    synonyms:
+    - supplier
+    - vendor
+  - name: purchase_order_reference
+    expr: PURCHASE_ORDER_REFERENCE
+    data_type: int
+    description: PO number referenced on the invoice; NULL means a non-PO invoice.
+    synonyms:
+    - PO
+    - PO number
+  - name: currency
+    expr: CURRENCY
+    data_type: varchar
+    description: Currency of the amounts.
+  - name: payment_terms
+    expr: PAYMENT_TERMS
+    data_type: varchar
+    description: Payment terms code.
+  - name: invoice_status
+    expr: INVOICE_STATUS
+    data_type: varchar
+    description: Current invoice status.
+  - name: exception_code
+    expr: EXCEPTION_CODE
+    data_type: varchar
+    description: Exception blocking the invoice; 'NONE' means no exception.
+    sample_values:
+    - NONE
+  - name: discount_window_status
+    expr: DISCOUNT_WINDOW_STATUS
+    data_type: varchar
+    description: 'Discount window status: OPEN, CLOSING (deadline within 3 days) or EXPIRED.'
+    sample_values:
+    - OPEN
+    - CLOSING
+    - EXPIRED
+  - name: priority_band
+    expr: PRIORITY_BAND
+    data_type: varchar
+    description: 'Action priority: ACT_NOW, PLAN_THIS_WEEK or MONITOR.'
+    sample_values:
+    - ACT_NOW
+    - PLAN_THIS_WEEK
+    - MONITOR
+  time_dimensions:
+  - name: discount_deadline
+    expr: DISCOUNT_DEADLINE
+    data_type: date
+    description: Last date to pay and still get the discount.
+  - name: due_date
+    expr: DUE_DATE
+    data_type: date
+    description: Net due date.
+  facts:
+  - name: invoice_amount_local
+    expr: INVOICE_AMOUNT_LOCAL
+    data_type: float
+    description: Invoice amount in local (company) currency. The main money measure.
+    synonyms:
+    - amount
+    - invoice value
+    - spend
+  - name: discount_percent
+    expr: DISCOUNT_PERCENT
+    data_type: float
+    description: Early-payment discount percent from the payment terms.
+  - name: discount_days
+    expr: DISCOUNT_DAYS
+    data_type: int
+    description: Days within which the discount applies.
+  - name: net_due_days
+    expr: NET_DUE_DAYS
+    data_type: int
+    description: Net payment days from the terms.
+  - name: discount_value
+    expr: DISCOUNT_VALUE
+    data_type: float
+    description: Discount amount if paid by the deadline.
+  - name: days_until_due
+    expr: DAYS_UNTIL_DUE
+    data_type: int
+    description: Days until the due date; negative means overdue.
+    synonyms:
+    - days to due
+  - name: days_to_discount_deadline
+    expr: DAYS_TO_DISCOUNT_DEADLINE
+    data_type: int
+    description: Days left until the discount deadline (negative = expired).
+  - name: annualised_return_pct
+    expr: ANNUALISED_RETURN_PCT
+    data_type: float
+    description: Annualised return of taking the discount, in percent. Compare with the 6% cost of capital.
+- name: payment_run
+  description: Open invoices proposed for the payment run with a recommended action, target payment date and cash
+    forecast bucket.
+  synonyms:
+  - payment run
+  - payment proposal
+  - what to pay
+  - pay this week
+  - payment schedule
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: PAYMENT_RUN_WORKLIST_VW
+  primary_key:
+    columns:
+    - INVOICE_NUMBER
+    - COMPANY_CODE
+    - FISCAL_YEAR
+  dimensions:
+  - name: invoice_number
+    expr: INVOICE_NUMBER
+    data_type: int
+    description: Invoice number.
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: company_name
+    expr: COMPANY_NAME
+    data_type: varchar
+    description: Company name.
+    synonyms:
+    - company
+    - entity
+  - name: fiscal_year
+    expr: FISCAL_YEAR
+    data_type: int
+    description: Fiscal year of the invoice.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: vendor_name
+    expr: VENDOR_NAME
+    data_type: varchar
+    description: Vendor (supplier) name.
+    synonyms:
+    - supplier
+    - vendor
+  - name: purchase_order_reference
+    expr: PURCHASE_ORDER_REFERENCE
+    data_type: int
+    description: PO number referenced on the invoice; NULL means a non-PO invoice.
+    synonyms:
+    - PO
+    - PO number
+  - name: spend_category
+    expr: SPEND_CATEGORY
+    data_type: varchar
+    description: Spend category.
+    synonyms:
+    - category
+  - name: currency
+    expr: CURRENCY
+    data_type: varchar
+    description: Currency of the amounts.
+  - name: payment_terms
+    expr: PAYMENT_TERMS
+    data_type: varchar
+    description: Payment terms code.
+  - name: invoice_status
+    expr: INVOICE_STATUS
+    data_type: varchar
+    description: Current invoice status.
+  - name: exception_code
+    expr: EXCEPTION_CODE
+    data_type: varchar
+    description: Exception blocking the invoice; 'NONE' means no exception.
+    sample_values:
+    - NONE
+  - name: match_status
+    expr: MATCH_STATUS
+    data_type: varchar
+    description: Three-way-match result for the invoice.
+  - name: aging_bucket
+    expr: AGING_BUCKET
+    data_type: varchar
+    description: Due-date aging band of the invoice.
+    sample_values:
+    - NOT_YET_DUE
+    - 1_30_PAST_DUE
+    - 31_60_PAST_DUE
+    - 61_90_PAST_DUE
+    - OVER_90_PAST_DUE
+  - name: forecast_bucket
+    expr: FORECAST_BUCKET
+    data_type: varchar
+    description: Cash forecast bucket by due date (for example OVERDUE_NOW, DUE_7_DAYS).
+    sample_values:
+    - OVERDUE_NOW
+    - DUE_7_DAYS
+    - DUE_14_DAYS
+    - DUE_30_DAYS
+    - DUE_60_DAYS
+    - DUE_90_DAYS
+  - name: recommended_action
+    expr: RECOMMENDED_ACTION
+    data_type: varchar
+    description: Recommended payment action.
+    sample_values:
+    - PAY_IMMEDIATELY
+    - PAY_EARLY_FOR_DISCOUNT
+    - PAY_THIS_WEEK
+    - SCHEDULE_NEXT_RUN
+    - HOLD_EXCEPTION
+    - HOLD_DISPUTE
+  time_dimensions:
+  - name: discount_deadline
+    expr: DISCOUNT_DEADLINE
+    data_type: date
+    description: Last date to pay and still get the discount.
+  - name: due_date
+    expr: DUE_DATE
+    data_type: date
+    description: Net due date.
+  - name: target_payment_date
+    expr: TARGET_PAYMENT_DATE
+    data_type: date
+    description: Date the invoice should be paid.
+  facts:
+  - name: invoice_amount_local
+    expr: INVOICE_AMOUNT_LOCAL
+    data_type: float
+    description: Invoice amount in local (company) currency. The main money measure.
+    synonyms:
+    - amount
+    - invoice value
+    - spend
+  - name: discount_percent
+    expr: DISCOUNT_PERCENT
+    data_type: float
+    description: Early-payment discount percent from the payment terms.
+  - name: discount_value
+    expr: DISCOUNT_VALUE
+    data_type: float
+    description: Discount amount if paid by the deadline.
+  - name: days_until_due
+    expr: DAYS_UNTIL_DUE
+    data_type: int
+    description: Days until the due date; negative means overdue.
+    synonyms:
+    - days to due
+  - name: priority_score
+    expr: PRIORITY_SCORE
+    data_type: float
+    description: Priority score; higher means act sooner.
+- name: cash_commitment
+  description: Weekly cash commitment from open invoices by due week (week starts Monday). Week one also carries
+    everything already overdue (IS_OVERDUE_CARRYOVER = 1). Shows committed, discount-capturable and blocked-by-exception
+    amounts.
+  synonyms:
+  - cash commitment
+  - cash outflow
+  - 13 week cash
+  - weekly payments due
+  - liquidity
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: CASH_COMMITMENT_SCHEDULE_VW
+  primary_key:
+    columns:
+    - WEEK_START
+    - IS_OVERDUE_CARRYOVER
+  dimensions:
+  - name: is_overdue_carryover
+    expr: IS_OVERDUE_CARRYOVER
+    data_type: int
+    description: '1 for the row that carries already-overdue invoices into the current week. Values: 0 or 1.'
+  time_dimensions:
+  - name: week_start
+    expr: WEEK_START
+    data_type: date
+    description: Monday of the week.
+  facts:
+  - name: invoice_count
+    expr: INVOICE_COUNT
+    data_type: int
+    description: Number of invoices.
+  - name: vendor_count
+    expr: VENDOR_COUNT
+    data_type: int
+    description: Number of distinct vendors.
+  - name: committed_amount
+    expr: COMMITTED_AMOUNT
+    data_type: float
+    description: Open invoice amount due in the week (cash to be paid).
+  - name: discount_capturable
+    expr: DISCOUNT_CAPTURABLE
+    data_type: float
+    description: Early-payment discount still capturable in the week.
+  - name: blocked_amount
+    expr: BLOCKED_AMOUNT
+    data_type: float
+    description: Open amount that cannot be paid because it carries an exception.
+- name: duplicate_risk
+  description: Pairs of potentially duplicate invoices (same vendor, similar amount/date/PO) with risk score, band,
+    reason and exposure. DUPLICATE_PAYMENT_AMOUNT > 0 means a double payment already cleared.
+  synonyms:
+  - duplicate invoices
+  - double payment
+  - pay twice
+  - fraud
+  - duplicate candidates
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: DUPLICATE_INVOICE_RISK_VW
+  primary_key:
+    columns:
+    - INVOICE_NUMBER
+    - MATCHED_INVOICE_NUMBER
+  dimensions:
+  - name: invoice_number
+    expr: INVOICE_NUMBER
+    data_type: int
+    description: Invoice number.
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: fiscal_year
+    expr: FISCAL_YEAR
+    data_type: int
+    description: Fiscal year of the invoice.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: vendor_name
+    expr: VENDOR_NAME
+    data_type: varchar
+    description: Vendor (supplier) name.
+    synonyms:
+    - supplier
+    - vendor
+  - name: currency
+    expr: CURRENCY
+    data_type: varchar
+    description: Currency of the amounts.
+  - name: invoice_status
+    expr: INVOICE_STATUS
+    data_type: varchar
+    description: Current invoice status.
+  - name: purchase_order_reference
+    expr: PURCHASE_ORDER_REFERENCE
+    data_type: int
+    description: PO number referenced on the invoice; NULL means a non-PO invoice.
+    synonyms:
+    - PO
+    - PO number
+  - name: is_open
+    expr: IS_OPEN
+    data_type: int
+    description: '1 if the invoice is unpaid and open. Values: 0 or 1.'
+  - name: matched_invoice_number
+    expr: MATCHED_INVOICE_NUMBER
+    data_type: int
+    description: Invoice number of the possible duplicate.
+  - name: matched_status
+    expr: MATCHED_STATUS
+    data_type: varchar
+    description: Status of the matched invoice.
+  - name: matched_po
+    expr: MATCHED_PO
+    data_type: int
+    description: PO reference of the matched invoice.
+  - name: same_po
+    expr: SAME_PO
+    data_type: int
+    description: '1 if both invoices reference the same PO. Values: 0 or 1.'
+  - name: risk_band
+    expr: RISK_BAND
+    data_type: varchar
+    description: Risk band.
+  - name: priority_band
+    expr: PRIORITY_BAND
+    data_type: varchar
+    description: 'Action priority: ACT_NOW, PLAN_THIS_WEEK or MONITOR.'
+    sample_values:
+    - ACT_NOW
+    - PLAN_THIS_WEEK
+    - MONITOR
+  - name: risk_reason
+    expr: RISK_REASON
+    data_type: varchar
+    description: Plain-language reason for the risk score.
+  time_dimensions:
+  - name: posting_date
+    expr: POSTING_DATE
+    data_type: date
+    description: Invoice posting date. Default date for spend trends and period filters.
+    synonyms:
+    - invoice date
+    - booking date
+  - name: due_date
+    expr: DUE_DATE
+    data_type: date
+    description: Net due date.
+  - name: matched_posting_date
+    expr: MATCHED_POSTING_DATE
+    data_type: date
+    description: Posting date of the matched invoice.
+  facts:
+  - name: invoice_amount_local
+    expr: INVOICE_AMOUNT_LOCAL
+    data_type: float
+    description: Invoice amount in local (company) currency. The main money measure.
+    synonyms:
+    - amount
+    - invoice value
+    - spend
+  - name: duplicate_payment_amount
+    expr: DUPLICATE_PAYMENT_AMOUNT
+    data_type: float
+    description: Amount paid twice (already cleared duplicate).
+  - name: matched_amount
+    expr: MATCHED_AMOUNT
+    data_type: float
+    description: Amount of the matched (possible duplicate) invoice.
+  - name: amount_delta
+    expr: AMOUNT_DELTA
+    data_type: float
+    description: Absolute amount difference between the two invoices in the pair.
+  - name: posting_date_gap_days
+    expr: POSTING_DATE_GAP_DAYS
+    data_type: int
+    description: Days between the two invoices' posting dates.
+  - name: risk_score
+    expr: RISK_SCORE
+    data_type: int
+    description: Risk score; higher is riskier.
+  - name: exposure_amount
+    expr: EXPOSURE_AMOUNT
+    data_type: float
+    description: Amount at risk.
+- name: grir_reconciliation
+  description: 'Open GR/IR imbalances per purchase-order line: goods-receipt vs invoice-receipt amounts, exposure,
+    age band, imbalance type and a finding. The queue behind the GR/IR Reconciliation agent.'
+  synonyms:
+  - GR/IR
+  - GRIR
+  - goods receipt invoice receipt
+  - unreconciled receipts
+  - clearing account
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: GRIR_RECONCILIATION_WORKLIST_VW
+  primary_key:
+    columns:
+    - PURCHASE_ORDER_NUMBER
+    - PO_ITEM
+  dimensions:
+  - name: purchase_order_number
+    expr: PURCHASE_ORDER_NUMBER
+    data_type: int
+    description: Purchase-order number.
+  - name: po_item
+    expr: PO_ITEM
+    data_type: int
+    description: Purchase-order line item number.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: vendor_name
+    expr: VENDOR_NAME
+    data_type: varchar
+    description: Vendor (supplier) name.
+    synonyms:
+    - supplier
+    - vendor
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: purchasing_org
+    expr: PURCHASING_ORG
+    data_type: int
+    description: Purchasing organisation.
+  - name: first_gr_date
+    expr: FIRST_GR_DATE
+    data_type: date
+    description: 'Date of the first goods receipt. Stored as text: use TRY_CAST(FIRST_GR_DATE AS date).'
+  - name: age_bucket
+    expr: AGE_BUCKET
+    data_type: varchar
+    description: GR/IR age band.
+    sample_values:
+    - UNDER_30
+    - '31_60'
+    - '61_90'
+    - OVER_90
+  - name: imbalance_type
+    expr: IMBALANCE_TYPE
+    data_type: varchar
+    description: 'Which side is missing: GR_WITHOUT_INVOICE (received, not invoiced) or RECEIPT_PENDING (invoiced,
+      not received).'
+    sample_values:
+    - GR_WITHOUT_INVOICE
+    - RECEIPT_PENDING
+  - name: priority_band
+    expr: PRIORITY_BAND
+    data_type: varchar
+    description: 'Action priority: ACT_NOW, PLAN_THIS_WEEK or MONITOR.'
+    sample_values:
+    - ACT_NOW
+    - PLAN_THIS_WEEK
+    - MONITOR
+  - name: finding
+    expr: FINDING
+    data_type: varchar
+    description: Plain-language finding and suggested next step.
+  time_dimensions:
+  - name: po_date
+    expr: PO_DATE
+    data_type: date
+    description: Purchase-order date.
+  - name: scheduled_delivery_date
+    expr: SCHEDULED_DELIVERY_DATE
+    data_type: date
+    description: Scheduled delivery date.
+  facts:
+  - name: po_amount
+    expr: PO_AMOUNT
+    data_type: float
+    description: Purchase-order (line) amount.
+  - name: gr_amount
+    expr: GR_AMOUNT
+    data_type: float
+    description: Goods-receipt value.
+  - name: ir_amount
+    expr: IR_AMOUNT
+    data_type: float
+    description: Invoice-receipt value.
+  - name: grir_balance
+    expr: GRIR_BALANCE
+    data_type: float
+    description: GR amount minus IR amount (signed).
+  - name: grir_exposure
+    expr: GRIR_EXPOSURE
+    data_type: float
+    description: Absolute GR/IR imbalance amount.
+  - name: grir_age_days
+    expr: GRIR_AGE_DAYS
+    data_type: int
+    description: Age of the GR/IR imbalance in days.
+  - name: priority_score
+    expr: PRIORITY_SCORE
+    data_type: float
+    description: Priority score; higher means act sooner.
+- name: vendor_risk
+  description: 'One row per vendor: spend, open/overdue exposure, disputes, non-PO and price-variance invoices,
+    duplicate payments, payment and delivery performance, GR/IR exposure, risk score, risk band and tier.'
+  synonyms:
+  - vendor
+  - supplier
+  - supplier risk
+  - vendor scorecard
+  - vendor performance
+  - supplier profile
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: VENDOR_RISK_PROFILE_VW
+  primary_key:
+    columns:
+    - VENDOR_ID
+  dimensions:
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+    unique: true
+  - name: vendor_name
+    expr: VENDOR_NAME
+    data_type: varchar
+    description: Vendor (supplier) name.
+    synonyms:
+    - supplier
+    - vendor
+  - name: country_code
+    expr: COUNTRY_CODE
+    data_type: varchar
+    description: ISO country code.
+  - name: region_code
+    expr: REGION_CODE
+    data_type: int
+    description: Region code.
+  - name: city
+    expr: CITY
+    data_type: varchar
+    description: City.
+  - name: industry_sector
+    expr: INDUSTRY_SECTOR
+    data_type: varchar
+    description: Vendor industry sector.
+  - name: vendor_account_group
+    expr: VENDOR_ACCOUNT_GROUP
+    data_type: varchar
+    description: Vendor account group.
+  - name: deletion_flag
+    expr: DELETION_FLAG
+    data_type: varchar
+    description: Vendor marked for deletion.
+  - name: posting_block
+    expr: POSTING_BLOCK
+    data_type: varchar
+    description: Vendor blocked for posting.
+  - name: risk_band
+    expr: RISK_BAND
+    data_type: varchar
+    description: Risk band.
+    sample_values:
+    - HIGH_RISK
+    - ELEVATED
+  - name: vendor_tier
+    expr: VENDOR_TIER
+    data_type: varchar
+    description: Vendor tier.
+  time_dimensions:
+  - name: first_invoice_date
+    expr: FIRST_INVOICE_DATE
+    data_type: date
+    description: Date of the vendor's first invoice.
+  - name: last_invoice_date
+    expr: LAST_INVOICE_DATE
+    data_type: date
+    description: Date of the vendor's latest invoice.
+  facts:
+  - name: invoice_count
+    expr: INVOICE_COUNT
+    data_type: int
+    description: Number of invoices.
+  - name: paid_invoices
+    expr: PAID_INVOICES
+    data_type: int
+    description: Paid invoices.
+  - name: open_invoices
+    expr: OPEN_INVOICES
+    data_type: int
+    description: Unpaid invoices.
+  - name: total_spend
+    expr: TOTAL_SPEND
+    data_type: float
+    description: Total spend (excluding cancelled invoices).
+  - name: spend_rank
+    expr: SPEND_RANK
+    data_type: bigint
+    description: Vendor rank by total spend (1 = largest).
+  - name: spend_share_pct
+    expr: SPEND_SHARE_PCT
+    data_type: float
+    description: Vendor share of total spend, in percent.
+  - name: open_exposure
+    expr: OPEN_EXPOSURE
+    data_type: float
+    description: Unpaid invoice amount.
+  - name: overdue_exposure
+    expr: OVERDUE_EXPOSURE
+    data_type: float
+    description: Unpaid amount past its due date.
+  - name: overdue_invoices
+    expr: OVERDUE_INVOICES
+    data_type: int
+    description: Unpaid invoices past their due date.
+  - name: open_disputes
+    expr: OPEN_DISPUTES
+    data_type: int
+    description: Currently open disputes.
+  - name: total_disputes
+    expr: TOTAL_DISPUTES
+    data_type: int
+    description: All disputes ever raised.
+  - name: non_po_invoices
+    expr: NON_PO_INVOICES
+    data_type: int
+    description: Invoices without a purchase order.
+  - name: non_po_spend
+    expr: NON_PO_SPEND
+    data_type: float
+    description: Spend on invoices without a purchase order.
+  - name: price_variance_invoices
+    expr: PRICE_VARIANCE_INVOICES
+    data_type: int
+    description: Invoices with a price variance against the PO.
+  - name: duplicate_payment_invoices
+    expr: DUPLICATE_PAYMENT_INVOICES
+    data_type: int
+    description: Number of invoices paid twice.
+  - name: duplicate_payment_amount
+    expr: DUPLICATE_PAYMENT_AMOUNT
+    data_type: float
+    description: Amount paid twice (already cleared duplicate).
+  - name: avg_days_to_pay
+    expr: AVG_DAYS_TO_PAY
+    data_type: int
+    description: Average days from invoice to payment.
+  - name: on_time_payment_pct
+    expr: ON_TIME_PAYMENT_PCT
+    data_type: int
+    description: Share of the vendor's invoices paid on time, in percent.
+  - name: discount_available
+    expr: DISCOUNT_AVAILABLE
+    data_type: float
+    description: Discount value still capturable.
+  - name: discount_missed
+    expr: DISCOUNT_MISSED
+    data_type: float
+    description: Discount value lost because the window expired.
+  - name: days_since_last_invoice
+    expr: DAYS_SINCE_LAST_INVOICE
+    data_type: int
+    description: Days since the vendor's last invoice.
+  - name: po_lines
+    expr: PO_LINES
+    data_type: int
+    description: Number of PO lines.
+  - name: po_value
+    expr: PO_VALUE
+    data_type: float
+    description: Total PO value.
+  - name: delivery_accuracy_pct
+    expr: DELIVERY_ACCURACY_PCT
+    data_type: int
+    description: Share of deliveries on time, in percent.
+  - name: avg_delivery_delay_days
+    expr: AVG_DELIVERY_DELAY_DAYS
+    data_type: int
+    description: Average delivery delay in days.
+  - name: open_grir_items
+    expr: OPEN_GRIR_ITEMS
+    data_type: int
+    description: Open GR/IR PO lines.
+  - name: open_grir_exposure
+    expr: OPEN_GRIR_EXPOSURE
+    data_type: decimal
+    description: Open GR/IR imbalance amount.
+  - name: risk_score
+    expr: RISK_SCORE
+    data_type: numeric
+    description: Risk score; higher is riskier.
+- name: vendor_concentration
+  description: Vendors ranked by total spend with spend share and cumulative share (Pareto). Policy limit for a
+    single vendor is 15% of spend.
+  synonyms:
+  - spend concentration
+  - top suppliers
+  - pareto
+  - supplier dependency
+  - spend share
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: VENDOR_SPEND_CONCENTRATION_VW
+  primary_key:
+    columns:
+    - VENDOR_ID
+  dimensions:
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+    unique: true
+  - name: vendor_name
+    expr: VENDOR_NAME
+    data_type: varchar
+    description: Vendor (supplier) name.
+    synonyms:
+    - supplier
+    - vendor
+  facts:
+  - name: total_spend
+    expr: TOTAL_SPEND
+    data_type: float
+    description: Total spend (excluding cancelled invoices).
+  - name: invoice_count
+    expr: INVOICE_COUNT
+    data_type: int
+    description: Number of invoices.
+  - name: spend_rank
+    expr: SPEND_RANK
+    data_type: bigint
+    description: Vendor rank by total spend (1 = largest).
+  - name: spend_share_pct
+    expr: SPEND_SHARE_PCT
+    data_type: float
+    description: Vendor share of total spend, in percent.
+  - name: cumulative_share_pct
+    expr: CUMULATIVE_SHARE_PCT
+    data_type: float
+    description: Cumulative share of total spend up to this vendor rank, in percent.
+- name: spend_compliance
+  description: Invoices with a compliance finding (non-PO spend, price variance, off-contract) by purchasing org,
+    plant and category, with priority.
+  synonyms:
+  - compliance
+  - off-contract spend
+  - maverick spend
+  - non-PO spend
+  - policy breach
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: SPEND_COMPLIANCE_WORKLIST_VW
+  primary_key:
+    columns:
+    - INVOICE_NUMBER
+    - COMPANY_CODE
+    - FISCAL_YEAR
+  dimensions:
+  - name: invoice_number
+    expr: INVOICE_NUMBER
+    data_type: int
+    description: Invoice number.
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: company_name
+    expr: COMPANY_NAME
+    data_type: varchar
+    description: Company name.
+    synonyms:
+    - company
+    - entity
+  - name: fiscal_year
+    expr: FISCAL_YEAR
+    data_type: int
+    description: Fiscal year of the invoice.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: vendor_name
+    expr: VENDOR_NAME
+    data_type: varchar
+    description: Vendor (supplier) name.
+    synonyms:
+    - supplier
+    - vendor
+  - name: purchase_order_reference
+    expr: PURCHASE_ORDER_REFERENCE
+    data_type: int
+    description: PO number referenced on the invoice; NULL means a non-PO invoice.
+    synonyms:
+    - PO
+    - PO number
+  - name: purchasing_org
+    expr: PURCHASING_ORG
+    data_type: int
+    description: Purchasing organisation.
+  - name: purchasing_group
+    expr: PURCHASING_GROUP
+    data_type: int
+    description: Purchasing group (buyer team).
+  - name: spend_category
+    expr: SPEND_CATEGORY
+    data_type: varchar
+    description: Spend category.
+    synonyms:
+    - category
+  - name: plant_code
+    expr: PLANT_CODE
+    data_type: int
+    description: Plant code.
+  - name: plant_name
+    expr: PLANT_NAME
+    data_type: varchar
+    description: Plant name.
+  - name: currency
+    expr: CURRENCY
+    data_type: varchar
+    description: Currency of the amounts.
+  - name: invoice_status
+    expr: INVOICE_STATUS
+    data_type: varchar
+    description: Current invoice status.
+  - name: gl_account
+    expr: GL_ACCOUNT
+    data_type: int
+    description: General ledger account.
+  - name: compliance_finding
+    expr: COMPLIANCE_FINDING
+    data_type: varchar
+    description: Compliance finding for the invoice (for example non-PO spend or price variance).
+  - name: priority_band
+    expr: PRIORITY_BAND
+    data_type: varchar
+    description: 'Action priority: ACT_NOW, PLAN_THIS_WEEK or MONITOR.'
+    sample_values:
+    - ACT_NOW
+    - PLAN_THIS_WEEK
+    - MONITOR
+  time_dimensions:
+  - name: posting_date
+    expr: POSTING_DATE
+    data_type: date
+    description: Invoice posting date. Default date for spend trends and period filters.
+    synonyms:
+    - invoice date
+    - booking date
+  - name: due_date
+    expr: DUE_DATE
+    data_type: date
+    description: Net due date.
+  facts:
+  - name: invoice_amount_local
+    expr: INVOICE_AMOUNT_LOCAL
+    data_type: float
+    description: Invoice amount in local (company) currency. The main money measure.
+    synonyms:
+    - amount
+    - invoice value
+    - spend
+  - name: po_amount
+    expr: PO_AMOUNT
+    data_type: float
+    description: Purchase-order (line) amount.
+  - name: po_variance_amount
+    expr: PO_VARIANCE_AMOUNT
+    data_type: float
+    description: Invoice amount minus PO amount.
+  - name: po_variance_pct
+    expr: PO_VARIANCE_PCT
+    data_type: float
+    description: Invoice vs PO variance, in percent.
+  - name: priority_score
+    expr: PRIORITY_SCORE
+    data_type: float
+    description: Priority score; higher means act sooner.
+- name: invoice_status_history
+  description: One row per invoice status event (SEQUENCE_NBR orders the events), with the invoice attributes at
+    that point.
+  synonyms:
+  - status history
+  - invoice lifecycle
+  - status changes
+  - audit trail
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: INVOICE_STATUS_HISTORY_VW
+  primary_key:
+    columns:
+    - INVOICE_NUMBER
+    - COMPANY_CODE
+    - FISCAL_YEAR
+    - SEQUENCE_NBR
+  dimensions:
+  - name: invoice_number
+    expr: INVOICE_NUMBER
+    data_type: int
+    description: Invoice number.
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: plant_code
+    expr: PLANT_CODE
+    data_type: int
+    description: Plant code.
+  - name: fiscal_year
+    expr: FISCAL_YEAR
+    data_type: int
+    description: Fiscal year of the invoice.
+  - name: status
+    expr: STATUS
+    data_type: varchar
+    description: Invoice status at this event.
+  - name: sequence_nbr
+    expr: SEQUENCE_NBR
+    data_type: int
+    description: Order of the status event (1 = first).
+  - name: status_notes
+    expr: STATUS_NOTES
+    data_type: varchar
+    description: Notes on the latest status.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: currency
+    expr: CURRENCY
+    data_type: varchar
+    description: Currency of the amounts.
+  - name: payment_terms
+    expr: PAYMENT_TERMS
+    data_type: varchar
+    description: Payment terms code.
+  - name: document_type
+    expr: DOCUMENT_TYPE
+    data_type: varchar
+    description: Accounting document type.
+  - name: accrual_indicator
+    expr: ACCRUAL_INDICATOR
+    data_type: varchar
+    description: Accrual flag from the source system.
+  - name: gl_account
+    expr: GL_ACCOUNT
+    data_type: int
+    description: General ledger account.
+  - name: clearing_document
+    expr: CLEARING_DOCUMENT
+    data_type: int
+    description: Payment clearing document number.
+  - name: purchase_order_reference
+    expr: PURCHASE_ORDER_REFERENCE
+    data_type: int
+    description: PO number referenced on the invoice; NULL means a non-PO invoice.
+    synonyms:
+    - PO
+    - PO number
+  - name: po_purpose
+    expr: PO_PURPOSE
+    data_type: varchar
+    description: Purpose of the PO.
+  - name: region
+    expr: REGION
+    data_type: int
+    description: Region code.
+  - name: system
+    expr: SYSTEM
+    data_type: varchar
+    description: Source system.
+  time_dimensions:
+  - name: effective_date
+    expr: EFFECTIVE_DATE
+    data_type: date
+    description: Date the status took effect.
+  - name: posting_date
+    expr: POSTING_DATE
+    data_type: date
+    description: Invoice posting date. Default date for spend trends and period filters.
+    synonyms:
+    - invoice date
+    - booking date
+  - name: document_date
+    expr: DOCUMENT_DATE
+    data_type: date
+    description: Invoice document date.
+  - name: due_date
+    expr: DUE_DATE
+    data_type: date
+    description: Net due date.
+  - name: invoice_receipt_date
+    expr: INVOICE_RECEIPT_DATE
+    data_type: date
+    description: Date the invoice was received.
+  - name: baseline_date
+    expr: BASELINE_DATE
+    data_type: date
+    description: Payment terms baseline date.
+  - name: payment_date
+    expr: PAYMENT_DATE
+    data_type: date
+    description: Date the invoice was paid.
+  facts:
+  - name: invoice_amount_local
+    expr: INVOICE_AMOUNT_LOCAL
+    data_type: float
+    description: Invoice amount in local (company) currency. The main money measure.
+    synonyms:
+    - amount
+    - invoice value
+    - spend
+  - name: aging_days
+    expr: AGING_DAYS
+    data_type: int
+    description: Days since the invoice baseline date.
+  - name: po_amount
+    expr: PO_AMOUNT
+    data_type: float
+    description: Purchase-order (line) amount.
+  - name: discount_percent
+    expr: DISCOUNT_PERCENT
+    data_type: float
+    description: Early-payment discount percent from the payment terms.
+  - name: discount_days
+    expr: DISCOUNT_DAYS
+    data_type: int
+    description: Days within which the discount applies.
+  - name: net_due_days
+    expr: NET_DUE_DAYS
+    data_type: int
+    description: Net payment days from the terms.
+- name: weighted_dpo
+  description: Monthly weighted days payable outstanding (DPO) with total payables and COGS. Target band is 30-45
+    days.
+  synonyms:
+  - DPO
+  - days payable outstanding
+  - weighted DPO
+  - payables days
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: WEIGHTED_DAYS_PAYABLE_OUTSTANDING_VW
+  primary_key:
+    columns:
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: total_payables
+    expr: TOTAL_PAYABLES
+    data_type: float
+    description: Total payables.
+  - name: total_cogs
+    expr: TOTAL_COGS
+    data_type: float
+    description: Total cost of goods sold.
+  - name: weighted_dpo
+    expr: WEIGHTED_DPO
+    data_type: float
+    description: Weighted days payable outstanding.
+    synonyms:
+    - DPO
+- name: po_receipt_performance
+  description: 'Purchase-order line delivery and receipt performance: scheduled vs first goods-receipt date, delay,
+    on-time flag, GR/IR amounts and age. Note: its VENDOR_NAME column is mistyped in Fabric and is excluded; join
+    DIM_VENDOR_VW on VENDOR_ID for the name.'
+  synonyms:
+  - delivery performance
+  - on-time delivery
+  - OTIF
+  - goods receipt
+  - late deliveries
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: PO_RECEIPT_PERFORMANCE_VW
+  primary_key:
+    columns:
+    - PURCHASE_ORDER_NUMBER
+    - PO_ITEM
+  dimensions:
+  - name: purchase_order_number
+    expr: PURCHASE_ORDER_NUMBER
+    data_type: int
+    description: Purchase-order number.
+  - name: po_item
+    expr: PO_ITEM
+    data_type: int
+    description: Purchase-order line item number.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: purchasing_org
+    expr: PURCHASING_ORG
+    data_type: int
+    description: Purchasing organisation.
+  - name: purchasing_group
+    expr: PURCHASING_GROUP
+    data_type: int
+    description: Purchasing group (buyer team).
+  - name: first_gr_date
+    expr: FIRST_GR_DATE
+    data_type: varchar
+    description: 'Date of the first goods receipt. Stored as text: use TRY_CAST(FIRST_GR_DATE AS date).'
+  - name: last_gr_date
+    expr: LAST_GR_DATE
+    data_type: varchar
+    description: 'Date of the latest goods receipt. Stored as text: use TRY_CAST(LAST_GR_DATE AS date).'
+  - name: delivered_on_time
+    expr: DELIVERED_ON_TIME
+    data_type: int
+    description: '1 if the first goods receipt was on or before the scheduled date. Values: 0 or 1.'
+  time_dimensions:
+  - name: po_date
+    expr: PO_DATE
+    data_type: date
+    description: Purchase-order date.
+  - name: scheduled_delivery_date
+    expr: SCHEDULED_DELIVERY_DATE
+    data_type: date
+    description: Scheduled delivery date.
+  facts:
+  - name: po_amount
+    expr: PO_AMOUNT
+    data_type: float
+    description: Purchase-order (line) amount.
+  - name: quantity_delivered
+    expr: QUANTITY_DELIVERED
+    data_type: float
+    description: Quantity delivered.
+  - name: quantity_remaining
+    expr: QUANTITY_REMAINING
+    data_type: int
+    description: Quantity still to be delivered.
+  - name: gr_amount
+    expr: GR_AMOUNT
+    data_type: decimal
+    description: Goods-receipt value.
+  - name: gr_quantity
+    expr: GR_QUANTITY
+    data_type: decimal
+    description: Goods-receipt quantity.
+  - name: ir_amount
+    expr: IR_AMOUNT
+    data_type: decimal
+    description: Invoice-receipt value.
+  - name: grir_balance
+    expr: GRIR_BALANCE
+    data_type: decimal
+    description: GR amount minus IR amount (signed).
+  - name: grir_age_days
+    expr: GRIR_AGE_DAYS
+    data_type: int
+    description: Age of the GR/IR imbalance in days.
+  - name: delivery_delay_days
+    expr: DELIVERY_DELAY_DAYS
+    data_type: int
+    description: Days the first goods receipt was later than scheduled.
+- name: ap_balance
+  description: Monthly accounts payable balance and invoice count.
+  synonyms:
+  - AP balance
+  - payables balance
+  - outstanding payables
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: ACCOUNTS_PAYABLE_BALANCE_VW
+  primary_key:
+    columns:
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: ap_balance
+    expr: AP_BALANCE
+    data_type: float
+    description: Accounts payable balance at month end.
+  - name: invoice_count
+    expr: INVOICE_COUNT
+    data_type: int
+    description: Number of invoices.
+- name: cash_flow_forecast
+  description: Unpaid invoice amounts grouped by forecast bucket (when they fall due), with earliest and latest
+    due dates.
+  synonyms:
+  - cash flow forecast
+  - upcoming payments
+  - cash forecast
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: CASH_FLOW_FORECAST_VW
+  primary_key:
+    columns:
+    - FORECAST_BUCKET
+  dimensions:
+  - name: forecast_bucket
+    expr: FORECAST_BUCKET
+    data_type: varchar
+    description: Cash forecast bucket by due date (for example OVERDUE_NOW, DUE_7_DAYS).
+    sample_values:
+    - OVERDUE_NOW
+    - DUE_7_DAYS
+    - DUE_14_DAYS
+    - DUE_30_DAYS
+    - DUE_60_DAYS
+    - DUE_90_DAYS
+  time_dimensions:
+  - name: earliest_due
+    expr: EARLIEST_DUE
+    data_type: date
+    description: Earliest due date in the bucket.
+  - name: latest_due
+    expr: LATEST_DUE
+    data_type: date
+    description: Latest due date in the bucket.
+  facts:
+  - name: invoice_count
+    expr: INVOICE_COUNT
+    data_type: float
+    description: Number of invoices.
+  - name: total_amount
+    expr: TOTAL_AMOUNT
+    data_type: float
+    description: Total amount.
+- name: unpaid_obligations
+  description: Unpaid invoice documents with amount, due date and days until due.
+  synonyms:
+  - unpaid invoices
+  - open obligations
+  - unpaid obligations
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: CASH_FLOW_UNPAID_OBLIGATIONS_VW
+  primary_key:
+    columns:
+    - DOCUMENT_NUMBER
+  dimensions:
+  - name: document_number
+    expr: DOCUMENT_NUMBER
+    data_type: int
+    description: Accounting document number.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: invoice_status
+    expr: INVOICE_STATUS
+    data_type: varchar
+    description: Current invoice status.
+  time_dimensions:
+  - name: due_date
+    expr: DUE_DATE
+    data_type: date
+    description: Net due date.
+  facts:
+  - name: invoice_amount_local
+    expr: INVOICE_AMOUNT_LOCAL
+    data_type: float
+    description: Invoice amount in local (company) currency. The main money measure.
+    synonyms:
+    - amount
+    - invoice value
+    - spend
+  - name: days_until_due
+    expr: DAYS_UNTIL_DUE
+    data_type: int
+    description: Days until the due date; negative means overdue.
+    synonyms:
+    - days to due
+- name: dpo_by_invoice
+  description: Unweighted DPO by invoice and month (average trade payables vs COGS). Use WEIGHTED_DAYS_PAYABLE_OUTSTANDING_VW
+    for the headline DPO.
+  synonyms:
+  - simple DPO
+  - DPO detail
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: DAYS_PAYABLE_OUTSTANDING_VW
+  primary_key:
+    columns:
+    - INVOICE_NUMBER
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: invoice_number
+    expr: INVOICE_NUMBER
+    data_type: int
+    description: Invoice number.
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: avg_trade_payables
+    expr: AVG_TRADE_PAYABLES
+    data_type: float
+    description: Average trade payables.
+  - name: cogs_amount
+    expr: COGS_AMOUNT
+    data_type: float
+    description: Cost of goods sold.
+  - name: dpo
+    expr: DPO
+    data_type: float
+    description: Days payable outstanding.
+- name: companies
+  description: 'Company code master: name, address, country, currency, chart of accounts.'
+  synonyms:
+  - company
+  - legal entity
+  - company code
+  - business unit
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: DIM_COMPANY_CODE_VW
+  primary_key:
+    columns:
+    - COMPANY_CODE
+  dimensions:
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: company_name
+    expr: COMPANY_NAME
+    data_type: varchar
+    description: Company name.
+    synonyms:
+    - company
+    - entity
+  - name: city
+    expr: CITY
+    data_type: varchar
+    description: City.
+  - name: country_code
+    expr: COUNTRY_CODE
+    data_type: varchar
+    description: ISO country code.
+  - name: currency
+    expr: CURRENCY
+    data_type: varchar
+    description: Currency of the amounts.
+  - name: postal_code
+    expr: POSTAL_CODE
+    data_type: int
+    description: Postal code.
+  - name: street
+    expr: STREET
+    data_type: varchar
+    description: Street address.
+  - name: region_code
+    expr: REGION_CODE
+    data_type: int
+    description: Region code.
+  - name: vat_reg_number
+    expr: VAT_REG_NUMBER
+    data_type: varchar
+    description: VAT registration number.
+  - name: chart_of_accounts
+    expr: CHART_OF_ACCOUNTS
+    data_type: varchar
+    description: Chart of accounts.
+  - name: system
+    expr: SYSTEM
+    data_type: varchar
+    description: Source system.
+- name: plants
+  description: 'Plant master: name, company, country, region, address.'
+  synonyms:
+  - plant
+  - site
+  - factory
+  - location
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: DIM_PLANT_VW
+  primary_key:
+    columns:
+    - PLANT_CODE
+  dimensions:
+  - name: plant_code
+    expr: PLANT_CODE
+    data_type: int
+    description: Plant code.
+  - name: plant_name
+    expr: PLANT_NAME
+    data_type: varchar
+    description: Plant name.
+  - name: plant_name_2
+    expr: PLANT_NAME_2
+    data_type: varchar
+    description: Plant name, second line.
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: country_code
+    expr: COUNTRY_CODE
+    data_type: varchar
+    description: ISO country code.
+  - name: region_code
+    expr: REGION_CODE
+    data_type: int
+    description: Region code.
+  - name: city
+    expr: CITY
+    data_type: varchar
+    description: City.
+  - name: postal_code
+    expr: POSTAL_CODE
+    data_type: int
+    description: Postal code.
+  - name: street
+    expr: STREET
+    data_type: varchar
+    description: Street address.
+  - name: system
+    expr: SYSTEM
+    data_type: varchar
+    description: Source system.
+- name: purchase_orders
+  description: 'Purchase-order line master: vendor, company, purchasing org/group, dates, terms, currency, release
+    status, delivery date and quantities.'
+  synonyms:
+  - purchase order
+  - PO
+  - PO line
+  - order
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: DIM_PO_VW
+  primary_key:
+    columns:
+    - PURCHASE_ORDER_NUMBER
+    - PO_ITEM
+  dimensions:
+  - name: purchase_order_number
+    expr: PURCHASE_ORDER_NUMBER
+    data_type: int
+    description: Purchase-order number.
+  - name: po_item
+    expr: PO_ITEM
+    data_type: int
+    description: Purchase-order line item number.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: po_doc_type
+    expr: PO_DOC_TYPE
+    data_type: varchar
+    description: PO document type.
+  - name: po_payment_terms
+    expr: PO_PAYMENT_TERMS
+    data_type: varchar
+    description: Payment terms on the PO.
+  - name: purchasing_org
+    expr: PURCHASING_ORG
+    data_type: int
+    description: Purchasing organisation.
+  - name: purchasing_group
+    expr: PURCHASING_GROUP
+    data_type: int
+    description: Purchasing group (buyer team).
+  - name: po_currency
+    expr: PO_CURRENCY
+    data_type: varchar
+    description: PO currency.
+  - name: po_release_status
+    expr: PO_RELEASE_STATUS
+    data_type: varchar
+    description: PO release (approval) status.
+  time_dimensions:
+  - name: po_date
+    expr: PO_DATE
+    data_type: date
+    description: Purchase-order date.
+  - name: po_created_date
+    expr: PO_CREATED_DATE
+    data_type: date
+    description: Date the PO was created.
+  - name: delivery_date
+    expr: DELIVERY_DATE
+    data_type: date
+    description: Scheduled delivery date.
+  - name: po_due_date
+    expr: PO_DUE_DATE
+    data_type: date
+    description: PO due date.
+  facts:
+  - name: po_amount
+    expr: PO_AMOUNT
+    data_type: float
+    description: Purchase-order (line) amount.
+  - name: quantity_delivered
+    expr: QUANTITY_DELIVERED
+    data_type: float
+    description: Quantity delivered.
+  - name: quantity_remaining
+    expr: QUANTITY_REMAINING
+    data_type: int
+    description: Quantity still to be delivered.
+- name: regions
+  description: Region names by country and region code.
+  synonyms:
+  - region
+  - state
+  - province
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: DIM_REGION_VW
+  primary_key:
+    columns:
+    - COUNTRY_CODE
+    - REGION_CODE
+  dimensions:
+  - name: country_code
+    expr: COUNTRY_CODE
+    data_type: varchar
+    description: ISO country code.
+  - name: region_code
+    expr: REGION_CODE
+    data_type: int
+    description: Region code.
+  - name: region_name
+    expr: REGION_NAME
+    data_type: varchar
+    description: Region name.
+- name: vendors
+  description: 'Vendor master: name, address, country, region, tax numbers, industry, account group, deletion and
+    posting-block flags.'
+  synonyms:
+  - vendor master
+  - supplier master
+  - vendor details
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: DIM_VENDOR_VW
+  primary_key:
+    columns:
+    - VENDOR_ID
+  dimensions:
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+    unique: true
+  - name: vendor_name
+    expr: VENDOR_NAME
+    data_type: varchar
+    description: Vendor (supplier) name.
+    synonyms:
+    - supplier
+    - vendor
+  - name: vendor_name_2
+    expr: VENDOR_NAME_2
+    data_type: varchar
+    description: Vendor name, second line.
+  - name: country_code
+    expr: COUNTRY_CODE
+    data_type: varchar
+    description: ISO country code.
+  - name: city
+    expr: CITY
+    data_type: varchar
+    description: City.
+  - name: postal_code
+    expr: POSTAL_CODE
+    data_type: int
+    description: Postal code.
+  - name: street
+    expr: STREET
+    data_type: varchar
+    description: Street address.
+  - name: region_code
+    expr: REGION_CODE
+    data_type: int
+    description: Region code.
+  - name: tax_number_1
+    expr: TAX_NUMBER_1
+    data_type: varchar
+    description: Tax number 1.
+  - name: tax_number_2
+    expr: TAX_NUMBER_2
+    data_type: varchar
+    description: Tax number 2.
+  - name: industry_sector
+    expr: INDUSTRY_SECTOR
+    data_type: varchar
+    description: Vendor industry sector.
+  - name: vendor_account_group
+    expr: VENDOR_ACCOUNT_GROUP
+    data_type: varchar
+    description: Vendor account group.
+  - name: deletion_flag
+    expr: DELETION_FLAG
+    data_type: varchar
+    description: Vendor marked for deletion.
+  - name: posting_block
+    expr: POSTING_BLOCK
+    data_type: varchar
+    description: Vendor blocked for posting.
+  - name: system
+    expr: SYSTEM
+    data_type: varchar
+    description: Source system.
+- name: duplicate_payments_monthly
+  description: Monthly duplicate payment amount, total payments and duplicate payment rate by invoice.
+  synonyms:
+  - duplicate payment rate
+  - double payments trend
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: DUPLICATE_PAYMENTS_FOR_INVOICE_VW
+  primary_key:
+    columns:
+    - INVOICE_NUMBER
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: invoice_number
+    expr: INVOICE_NUMBER
+    data_type: int
+    description: Invoice number.
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: duplicate_payment_amount
+    expr: DUPLICATE_PAYMENT_AMOUNT
+    data_type: float
+    description: Amount paid twice (already cleared duplicate).
+  - name: total_payments
+    expr: TOTAL_PAYMENTS
+    data_type: float
+    description: Total payments.
+  - name: duplicate_payment_rate
+    expr: DUPLICATE_PAYMENT_RATE
+    data_type: float
+    description: Duplicate payments as a share of total payments.
+- name: early_payment_candidates
+  description: Invoices that could be paid early, with savings at a 2% discount, vendor tier and early-pay priority.
+  synonyms:
+  - early payment
+  - early pay candidates
+  - dynamic discounting
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: EARLY_PAYMENT_CANDIDATES_VW
+  primary_key:
+    columns:
+    - DOCUMENT_NUMBER
+  dimensions:
+  - name: document_number
+    expr: DOCUMENT_NUMBER
+    data_type: int
+    description: Accounting document number.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: vendor_name
+    expr: VENDOR_NAME
+    data_type: varchar
+    description: Vendor (supplier) name.
+    synonyms:
+    - supplier
+    - vendor
+  - name: vendor_tier
+    expr: VENDOR_TIER
+    data_type: varchar
+    description: Vendor tier.
+  - name: early_pay_priority
+    expr: EARLY_PAY_PRIORITY
+    data_type: varchar
+    description: Priority for early payment.
+  time_dimensions:
+  - name: due_date
+    expr: DUE_DATE
+    data_type: date
+    description: Net due date.
+  facts:
+  - name: invoice_amount_local
+    expr: INVOICE_AMOUNT_LOCAL
+    data_type: float
+    description: Invoice amount in local (company) currency. The main money measure.
+    synonyms:
+    - amount
+    - invoice value
+    - spend
+  - name: days_until_due
+    expr: DAYS_UNTIL_DUE
+    data_type: int
+    description: Days until the due date; negative means overdue.
+    synonyms:
+    - days to due
+  - name: savings_if_2pct_discount
+    expr: SAVINGS_IF_2PCT_DISCOUNT
+    data_type: float
+    description: Saving if a 2% early-payment discount were taken.
+- name: invoice_facts_raw
+  description: Raw invoice fact across all source systems (SAP and others), including document-currency amount and
+    accrual indicator. Prefer INVOICE_360_VW unless SYSTEM, ACCRUAL_INDICATOR or INVOICE_AMOUNT_DOCUMENT is needed.
+  synonyms:
+  - all sources
+  - source system
+  - raw invoices
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: FACT_ALL_SOURCES_VW
+  primary_key:
+    columns:
+    - DOCUMENT_NUMBER
+  dimensions:
+  - name: document_number
+    expr: DOCUMENT_NUMBER
+    data_type: int
+    description: Accounting document number.
+  - name: invoice_number
+    expr: INVOICE_NUMBER
+    data_type: int
+    description: Invoice number.
+  - name: company_code
+    expr: COMPANY_CODE
+    data_type: int
+    description: Company code (legal entity).
+  - name: plant_code
+    expr: PLANT_CODE
+    data_type: int
+    description: Plant code.
+  - name: fiscal_year
+    expr: FISCAL_YEAR
+    data_type: int
+    description: Fiscal year of the invoice.
+  - name: vendor_id
+    expr: VENDOR_ID
+    data_type: int
+    description: Vendor (supplier) ID.
+  - name: currency
+    expr: CURRENCY
+    data_type: varchar
+    description: Currency of the amounts.
+  - name: gl_account
+    expr: GL_ACCOUNT
+    data_type: int
+    description: General ledger account.
+  - name: payment_terms
+    expr: PAYMENT_TERMS
+    data_type: varchar
+    description: Payment terms code.
+  - name: invoice_status
+    expr: INVOICE_STATUS
+    data_type: varchar
+    description: Current invoice status.
+  - name: status_notes
+    expr: STATUS_NOTES
+    data_type: varchar
+    description: Notes on the latest status.
+  - name: clearing_document
+    expr: CLEARING_DOCUMENT
+    data_type: int
+    description: Payment clearing document number.
+  - name: purchase_order_reference
+    expr: PURCHASE_ORDER_REFERENCE
+    data_type: int
+    description: PO number referenced on the invoice; NULL means a non-PO invoice.
+    synonyms:
+    - PO
+    - PO number
+  - name: po_purpose
+    expr: PO_PURPOSE
+    data_type: varchar
+    description: Purpose of the PO.
+  - name: document_type
+    expr: DOCUMENT_TYPE
+    data_type: varchar
+    description: Accounting document type.
+  - name: accrual_indicator
+    expr: ACCRUAL_INDICATOR
+    data_type: varchar
+    description: Accrual flag from the source system.
+  - name: region
+    expr: REGION
+    data_type: int
+    description: Region code.
+  - name: system
+    expr: SYSTEM
+    data_type: varchar
+    description: Source system.
+  time_dimensions:
+  - name: posting_date
+    expr: POSTING_DATE
+    data_type: date
+    description: Invoice posting date. Default date for spend trends and period filters.
+    synonyms:
+    - invoice date
+    - booking date
+  - name: document_date
+    expr: DOCUMENT_DATE
+    data_type: date
+    description: Invoice document date.
+  - name: baseline_date
+    expr: BASELINE_DATE
+    data_type: date
+    description: Payment terms baseline date.
+  - name: payment_date
+    expr: PAYMENT_DATE
+    data_type: date
+    description: Date the invoice was paid.
+  - name: due_date
+    expr: DUE_DATE
+    data_type: date
+    description: Net due date.
+  - name: invoice_receipt_date
+    expr: INVOICE_RECEIPT_DATE
+    data_type: date
+    description: Date the invoice was received.
+  facts:
+  - name: invoice_amount_local
+    expr: INVOICE_AMOUNT_LOCAL
+    data_type: float
+    description: Invoice amount in local (company) currency. The main money measure.
+    synonyms:
+    - amount
+    - invoice value
+    - spend
+  - name: invoice_amount_document
+    expr: INVOICE_AMOUNT_DOCUMENT
+    data_type: float
+    description: Invoice amount in document currency.
+  - name: aging_days
+    expr: AGING_DAYS
+    data_type: int
+    description: Days since the invoice baseline date.
+  - name: po_amount
+    expr: PO_AMOUNT
+    data_type: float
+    description: Purchase-order (line) amount.
+  - name: discount_percent
+    expr: DISCOUNT_PERCENT
+    data_type: float
+    description: Early-payment discount percent from the payment terms.
+  - name: discount_days
+    expr: DISCOUNT_DAYS
+    data_type: int
+    description: Days within which the discount applies.
+  - name: net_due_days
+    expr: NET_DUE_DAYS
+    data_type: int
+    description: Net payment days from the terms.
+- name: po_receipts_monthly
+  description: PO-level ordered vs received quantities and PO amount by posting year and month.
+  synonyms:
+  - ordered vs received
+  - PO fulfilment
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: FACT_SAP_PO_LEVEL_VW
+  dimensions:
+  - name: posting_year
+    expr: POSTING_YEAR
+    data_type: int
+    description: Posting year.
+  - name: posting_month
+    expr: POSTING_MONTH
+    data_type: int
+    description: Posting month number.
+  time_dimensions:
+  - name: delivery_date
+    expr: DELIVERY_DATE
+    data_type: date
+    description: Scheduled delivery date.
+  - name: po_date
+    expr: PO_DATE
+    data_type: date
+    description: Purchase-order date.
+  facts:
+  - name: received_qty
+    expr: RECEIVED_QTY
+    data_type: float
+    description: Received quantity.
+  - name: ordered_qty
+    expr: ORDERED_QTY
+    data_type: float
+    description: Ordered quantity.
+  - name: po_amount
+    expr: PO_AMOUNT
+    data_type: float
+    description: Purchase-order (line) amount.
+- name: full_payment_rate
+  description: Monthly share of cleared invoices that were paid in full.
+  synonyms:
+  - full payment rate
+  - fully paid invoices
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: FULL_PAYMENT_RATE_VW
+  primary_key:
+    columns:
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: full_paid_invoices
+    expr: FULL_PAID_INVOICES
+    data_type: int
+    description: Invoices paid in full.
+  - name: total_cleared_invoices
+    expr: TOTAL_CLEARED_INVOICES
+    data_type: int
+    description: All cleared invoices.
+  - name: full_payment_rate_pct
+    expr: FULL_PAYMENT_RATE_PCT
+    data_type: float
+    description: Share of cleared invoices paid in full, in percent.
+- name: grir_aging_monthly
+  description: 'Monthly GR/IR balance aging: totals, amounts, percentages and counts over 30/60/90 days.'
+  synonyms:
+  - GR/IR aging
+  - GRIR aging trend
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: GR_IR_AGING_VW
+  primary_key:
+    columns:
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: age_days
+    expr: AGE_DAYS
+    data_type: int
+    description: Age of the GR/IR balance in days.
+  - name: total_grir_balance
+    expr: TOTAL_GRIR_BALANCE
+    data_type: float
+    description: Total GR/IR balance.
+  - name: grir_over_30
+    expr: GRIR_OVER_30
+    data_type: float
+    description: GR/IR balance older than 30 days.
+  - name: grir_over_60
+    expr: GRIR_OVER_60
+    data_type: float
+    description: GR/IR balance older than 60 days.
+  - name: grir_over_90
+    expr: GRIR_OVER_90
+    data_type: float
+    description: GR/IR balance older than 90 days.
+  - name: pct_grir_over_30
+    expr: PCT_GRIR_OVER_30
+    data_type: float
+    description: Share of GR/IR balance older than 30 days, in percent.
+  - name: pct_grir_over_60
+    expr: PCT_GRIR_OVER_60
+    data_type: float
+    description: Share of GR/IR balance older than 60 days, in percent.
+  - name: pct_grir_over_90
+    expr: PCT_GRIR_OVER_90
+    data_type: float
+    description: Share of GR/IR balance older than 90 days, in percent.
+  - name: cnt_grir_over_30
+    expr: CNT_GRIR_OVER_30
+    data_type: int
+    description: Count of GR/IR items older than 30 days.
+  - name: cnt_grir_over_60
+    expr: CNT_GRIR_OVER_60
+    data_type: int
+    description: Count of GR/IR items older than 60 days.
+  - name: cnt_grir_over_90
+    expr: CNT_GRIR_OVER_90
+    data_type: int
+    description: Count of GR/IR items older than 90 days.
+- name: grir_balance_monthly
+  description: Monthly outstanding GR/IR balance and invoice count.
+  synonyms:
+  - GR/IR balance
+  - outstanding GRIR
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: GR_IR_OUTSTANDING_BALANCE_VW
+  primary_key:
+    columns:
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: invoice_count
+    expr: INVOICE_COUNT
+    data_type: int
+    description: Number of invoices.
+  - name: total_grir_blnc
+    expr: TOTAL_GRIR_BLNC
+    data_type: float
+    description: Total outstanding GR/IR balance.
+- name: late_accruals
+  description: Monthly late accrual amount, count, total accruals and late-accrual rate.
+  synonyms:
+  - late accruals
+  - accrual timeliness
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: LATE_ACCRUALS_VW
+  primary_key:
+    columns:
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: late_accrual_amount
+    expr: LATE_ACCRUAL_AMOUNT
+    data_type: float
+    description: Amount accrued late.
+  - name: late_accrual_count
+    expr: LATE_ACCRUAL_COUNT
+    data_type: int
+    description: Number of late accruals.
+  - name: total_accrual_amount
+    expr: TOTAL_ACCRUAL_AMOUNT
+    data_type: float
+    description: Total accrual amount.
+  - name: late_accrual_rate_pct
+    expr: LATE_ACCRUAL_RATE_PCT
+    data_type: float
+    description: Late accruals as a share of all accruals, in percent.
+- name: late_payments
+  description: Monthly late payment amount, count, total payments and late-payment rate.
+  synonyms:
+  - late payments
+  - paid late
+  - late payment rate
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: LATE_PAYMENT_AMOUNT_VW
+  primary_key:
+    columns:
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: late_payment_amount
+    expr: LATE_PAYMENT_AMOUNT
+    data_type: float
+    description: Amount paid after the due date.
+  - name: late_payment_count
+    expr: LATE_PAYMENT_COUNT
+    data_type: int
+    description: Number of late payments.
+  - name: total_payment_amount
+    expr: TOTAL_PAYMENT_AMOUNT
+    data_type: float
+    description: Total amount paid.
+  - name: late_payment_rate_pct
+    expr: LATE_PAYMENT_RATE_PCT
+    data_type: float
+    description: Late payments as a share of all payments, in percent.
+- name: early_payment_benefit
+  description: 'Single-row net early payment benefit index (NEPBI): net benefit, total spend and NEPBI %.'
+  synonyms:
+  - NEPBI
+  - early payment benefit
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: NET_EARLY_PAYMENT_BENEFIT_INDEX_VW
+  facts:
+  - name: total_net_benefit
+    expr: TOTAL_NET_BENEFIT
+    data_type: float
+    description: Total net early-payment benefit.
+  - name: total_spend
+    expr: TOTAL_SPEND
+    data_type: float
+    description: Total spend (excluding cancelled invoices).
+  - name: nepbi_percent
+    expr: NEPBI_PERCENT
+    data_type: float
+    description: Net early payment benefit as a percent of spend.
+- name: on_time_payment_rate
+  description: Monthly on-time payments, total payments and on-time payment rate.
+  synonyms:
+  - on-time payment
+  - payment punctuality
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: ON_TIME_PAYMENT_RATE_VW
+  primary_key:
+    columns:
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: on_time_payments
+    expr: ON_TIME_PAYMENTS
+    data_type: int
+    description: Payments made on or before the due date.
+  - name: total_payments
+    expr: TOTAL_PAYMENTS
+    data_type: int
+    description: Total payments.
+  - name: on_time_payment_rate_pct
+    expr: ON_TIME_PAYMENT_RATE_PCT
+    data_type: float
+    description: On-time payments as a share of all payments, in percent.
+- name: partial_payment_rate
+  description: Monthly partially paid invoices vs total paid and partial-payment rate.
+  synonyms:
+  - partial payments
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: PARTIAL_PAYMENT_RATE_VW
+  primary_key:
+    columns:
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: partial_paid_invoices
+    expr: PARTIAL_PAID_INVOICES
+    data_type: int
+    description: Partially paid invoices.
+  - name: total_paid_invoices
+    expr: TOTAL_PAID_INVOICES
+    data_type: int
+    description: All paid invoices.
+  - name: partial_payment_rate_pct
+    expr: PARTIAL_PAYMENT_RATE_PCT
+    data_type: float
+    description: Partially paid invoices as a share of paid invoices, in percent.
+- name: payment_predictability
+  description: Monthly payment predictability index with an interpretation label.
+  synonyms:
+  - payment predictability
+  - payment consistency
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: PAYMENT_PREDICTABILITY_INDEX_VW
+  primary_key:
+    columns:
+    - POSTING_YEAR
+    - POSTING_MONTH
+  dimensions:
+  - name: posting_year
+    expr: POSTING_YEAR
+    data_type: int
+    description: Posting year.
+  - name: posting_month
+    expr: POSTING_MONTH
+    data_type: int
+    description: Posting month number.
+  - name: interpretation
+    expr: INTERPRETATION
+    data_type: varchar
+    description: Plain-language reading of the index.
+  facts:
+  - name: payment_predictability_index
+    expr: PAYMENT_PREDICTABILITY_INDEX
+    data_type: float
+    description: Payment predictability index.
+- name: payment_cycle_time
+  description: 'Monthly invoice-to-payment cycle time: average, minimum, maximum days and cleared invoices.'
+  synonyms:
+  - cycle time
+  - processing time
+  - time to pay
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: PAYMENT_PROCESSING_CYCLE_TIME_VW
+  primary_key:
+    columns:
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: avg_payment_cycle_time_days
+    expr: AVG_PAYMENT_CYCLE_TIME_DAYS
+    data_type: float
+    description: Average invoice-to-payment cycle time in days.
+  - name: min_cycle_time_days
+    expr: MIN_CYCLE_TIME_DAYS
+    data_type: int
+    description: Shortest cycle time in days.
+  - name: max_cycle_time_days
+    expr: MAX_CYCLE_TIME_DAYS
+    data_type: int
+    description: Longest cycle time in days.
+  - name: cleared_invoices
+    expr: CLEARED_INVOICES
+    data_type: int
+    description: Number of cleared (paid) invoices.
+- name: payment_timing_recommendation
+  description: Payment timing recommendations with amount, invoice count and rationale.
+  synonyms:
+  - payment timing
+  - when to pay
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: PAYMENT_TIMING_RECOMMENDATION_VW
+  primary_key:
+    columns:
+    - RECOMMENDATION
+  dimensions:
+  - name: recommendation
+    expr: RECOMMENDATION
+    data_type: varchar
+    description: Recommended payment timing.
+  - name: rationale
+    expr: RATIONALE
+    data_type: varchar
+    description: Reason for the recommendation.
+  facts:
+  - name: amount
+    expr: AMOUNT
+    data_type: float
+    description: Amount in local currency.
+  - name: invoice_count
+    expr: INVOICE_COUNT
+    data_type: int
+    description: Number of invoices.
+- name: delivery_accuracy_monthly
+  description: Monthly on-time deliveries, total deliveries and delivery accuracy %.
+  synonyms:
+  - delivery accuracy
+  - supplier OTD
+  base_table:
+    database: ReactProcureIQ_DW
+    schema: INFORMATION_MART
+    table: SUPPLIER_DELIVERY_ACCURACY_INDEX_VW
+  primary_key:
+    columns:
+    - YEAR
+    - MONTH
+  dimensions:
+  - name: year
+    expr: YEAR
+    data_type: int
+    description: Calendar year.
+  - name: month
+    expr: MONTH
+    data_type: int
+    description: Calendar month number (1-12).
+  facts:
+  - name: on_time_deliveries
+    expr: ON_TIME_DELIVERIES
+    data_type: int
+    description: Deliveries received on time.
+  - name: total_deliveries
+    expr: TOTAL_DELIVERIES
+    data_type: int
+    description: All deliveries.
+  - name: delivery_accuracy_pct
+    expr: DELIVERY_ACCURACY_PCT
+    data_type: float
+    description: Share of deliveries on time, in percent.
+relationships:
+- name: invoices_to_vendor_risk
+  left_table: invoices
+  right_table: vendor_risk
+  relationship_columns:
+  - left_column: VENDOR_ID
+    right_column: VENDOR_ID
+  join_type: left_outer
+  relationship_type: many_to_one
+- name: invoices_to_vendors
+  left_table: invoices
+  right_table: vendors
+  relationship_columns:
+  - left_column: VENDOR_ID
+    right_column: VENDOR_ID
+  join_type: left_outer
+  relationship_type: many_to_one
+- name: invoices_to_companies
+  left_table: invoices
+  right_table: companies
+  relationship_columns:
+  - left_column: COMPANY_CODE
+    right_column: COMPANY_CODE
+  join_type: left_outer
+  relationship_type: many_to_one
+- name: invoices_to_plants
+  left_table: invoices
+  right_table: plants
+  relationship_columns:
+  - left_column: PLANT_CODE
+    right_column: PLANT_CODE
+  join_type: left_outer
+  relationship_type: many_to_one
+- name: invoices_to_status_history
+  left_table: invoices
+  right_table: invoice_status_history
+  relationship_columns:
+  - left_column: INVOICE_NUMBER
+    right_column: INVOICE_NUMBER
+  - left_column: COMPANY_CODE
+    right_column: COMPANY_CODE
+  - left_column: FISCAL_YEAR
+    right_column: FISCAL_YEAR
+  join_type: left_outer
+  relationship_type: one_to_many
+- name: invoices_to_three_way_match
+  left_table: invoices
+  right_table: three_way_match
+  relationship_columns:
+  - left_column: INVOICE_NUMBER
+    right_column: INVOICE_NUMBER
+  - left_column: COMPANY_CODE
+    right_column: COMPANY_CODE
+  - left_column: FISCAL_YEAR
+    right_column: FISCAL_YEAR
+  join_type: left_outer
+  relationship_type: one_to_one
+- name: discount_to_payment_run
+  left_table: discount_capture
+  right_table: payment_run
+  relationship_columns:
+  - left_column: INVOICE_NUMBER
+    right_column: INVOICE_NUMBER
+  - left_column: COMPANY_CODE
+    right_column: COMPANY_CODE
+  join_type: left_outer
+  relationship_type: one_to_one
+- name: duplicate_risk_to_vendor_risk
+  left_table: duplicate_risk
+  right_table: vendor_risk
+  relationship_columns:
+  - left_column: VENDOR_ID
+    right_column: VENDOR_ID
+  join_type: left_outer
+  relationship_type: many_to_one
+- name: grir_to_vendor_risk
+  left_table: grir_reconciliation
+  right_table: vendor_risk
+  relationship_columns:
+  - left_column: VENDOR_ID
+    right_column: VENDOR_ID
+  join_type: left_outer
+  relationship_type: many_to_one
+- name: grir_to_purchase_orders
+  left_table: grir_reconciliation
+  right_table: purchase_orders
+  relationship_columns:
+  - left_column: PURCHASE_ORDER_NUMBER
+    right_column: PURCHASE_ORDER_NUMBER
+  - left_column: PO_ITEM
+    right_column: PO_ITEM
+  join_type: left_outer
+  relationship_type: one_to_one
+- name: po_receipt_to_vendors
+  left_table: po_receipt_performance
+  right_table: vendors
+  relationship_columns:
+  - left_column: VENDOR_ID
+    right_column: VENDOR_ID
+  join_type: left_outer
+  relationship_type: many_to_one
+- name: purchase_orders_to_vendors
+  left_table: purchase_orders
+  right_table: vendors
+  relationship_columns:
+  - left_column: VENDOR_ID
+    right_column: VENDOR_ID
+  join_type: left_outer
+  relationship_type: many_to_one
+- name: compliance_to_vendor_risk
+  left_table: spend_compliance
+  right_table: vendor_risk
+  relationship_columns:
+  - left_column: VENDOR_ID
+    right_column: VENDOR_ID
+  join_type: left_outer
+  relationship_type: many_to_one
+- name: concentration_to_vendor_risk
+  left_table: vendor_concentration
+  right_table: vendor_risk
+  relationship_columns:
+  - left_column: VENDOR_ID
+    right_column: VENDOR_ID
+  join_type: left_outer
+  relationship_type: one_to_one
+- name: vendors_to_regions
+  left_table: vendors
+  right_table: regions
+  relationship_columns:
+  - left_column: COUNTRY_CODE
+    right_column: COUNTRY_CODE
+  - left_column: REGION_CODE
+    right_column: REGION_CODE
+  join_type: left_outer
+  relationship_type: many_to_one
+- name: plants_to_companies
+  left_table: plants
+  right_table: companies
+  relationship_columns:
+  - left_column: COMPANY_CODE
+    right_column: COMPANY_CODE
+  join_type: left_outer
+  relationship_type: many_to_one
+verified_queries:
+- name: exception_hotspots
+  question: Where is AP stuck?
+  sql: |
+    SELECT EXCEPTION_CODE AS exception_code,
+           PRIORITY_BAND  AS priority_band,
+           COUNT(*)       AS invoice_count,
+           ROUND(SUM(COALESCE(INVOICE_AMOUNT_LOCAL, 0)), 2) AS exposure,
+           ROUND(AVG(CAST(CASE WHEN DAYS_UNTIL_DUE < 0 THEN -1 * DAYS_UNTIL_DUE ELSE 0 END AS FLOAT)), 1)
+               AS avg_days_past_due
+    FROM INFORMATION_MART.INVOICE_EXCEPTION_WORKLIST_VW
+    GROUP BY EXCEPTION_CODE, PRIORITY_BAND
+    ORDER BY exposure DESC
+  use_as_onboarding_question: true
+  verified_by: ProcureSpendIQ curated analysis
+  verified_at: '2026-12-02'
+- name: discount_at_risk
+  question: What discount are we about to lose?
+  sql: |
+    SELECT DISCOUNT_WINDOW_STATUS AS window_status,
+           COUNT(*) AS invoice_count,
+           ROUND(SUM(COALESCE(DISCOUNT_VALUE, 0)), 2) AS discount_value,
+           ROUND(SUM(COALESCE(INVOICE_AMOUNT_LOCAL, 0)), 2) AS invoice_amount,
+           ROUND(AVG(CAST(ANNUALISED_RETURN_PCT AS FLOAT)), 1) AS avg_annualised_return_pct
+    FROM INFORMATION_MART.DISCOUNT_CAPTURE_WORKLIST_VW
+    GROUP BY DISCOUNT_WINDOW_STATUS
+    ORDER BY discount_value DESC
+  use_as_onboarding_question: true
+  verified_by: ProcureSpendIQ curated analysis
+  verified_at: '2026-12-02'
+- name: duplicate_exposure
+  question: Are we about to pay twice?
+  sql: |
+    SELECT RISK_BAND AS risk_band,
+           COUNT(*) AS candidate_pairs,
+           ROUND(SUM(EXPOSURE_AMOUNT), 2) AS exposure,
+           SUM(CASE WHEN DUPLICATE_PAYMENT_AMOUNT > 0 THEN 1 ELSE 0 END) AS confirmed_double_clearings,
+           ROUND(AVG(CAST(POSTING_DATE_GAP_DAYS AS FLOAT)), 1) AS avg_date_gap_days
+    FROM INFORMATION_MART.DUPLICATE_INVOICE_RISK_VW
+    GROUP BY RISK_BAND
+    ORDER BY exposure DESC
+  use_as_onboarding_question: true
+  verified_by: ProcureSpendIQ curated analysis
+  verified_at: '2026-12-02'
+- name: grir_aging
+  question: What is sitting in GR/IR?
+  sql: |
+    SELECT AGE_BUCKET AS age_bucket,
+           IMBALANCE_TYPE AS imbalance_type,
+           COUNT(*) AS po_lines,
+           ROUND(SUM(GRIR_EXPOSURE), 2) AS exposure
+    FROM INFORMATION_MART.GRIR_RECONCILIATION_WORKLIST_VW
+    GROUP BY AGE_BUCKET, IMBALANCE_TYPE
+    ORDER BY exposure DESC
+  use_as_onboarding_question: true
+  verified_by: ProcureSpendIQ curated analysis
+  verified_at: '2026-12-02'
+- name: vendor_concentration
+  question: How concentrated is our spend?
+  sql: |
+    SELECT VENDOR_NAME AS vendor_name,
+           ROUND(TOTAL_SPEND, 2) AS total_spend,
+           SPEND_SHARE_PCT AS share_pct,
+           CUMULATIVE_SHARE_PCT AS cumulative_share_pct,
+           INVOICE_COUNT AS invoice_count
+    FROM INFORMATION_MART.VENDOR_SPEND_CONCENTRATION_VW
+    WHERE SPEND_RANK <= 15
+    ORDER BY SPEND_RANK
+  use_as_onboarding_question: true
+  verified_by: ProcureSpendIQ curated analysis
+  verified_at: '2026-12-02'
+- name: payment_timing
+  question: What should we pay this week?
+  sql: |
+    SELECT RECOMMENDED_ACTION AS recommended_action,
+           COUNT(*) AS invoice_count,
+           ROUND(SUM(COALESCE(INVOICE_AMOUNT_LOCAL, 0)), 2) AS amount,
+           ROUND(SUM(COALESCE(DISCOUNT_VALUE, 0)), 2) AS discount_value
+    FROM INFORMATION_MART.PAYMENT_RUN_WORKLIST_VW
+    GROUP BY RECOMMENDED_ACTION
+    ORDER BY amount DESC
+  use_as_onboarding_question: true
+  verified_by: ProcureSpendIQ curated analysis
+  verified_at: '2026-12-02'
+- name: dpo_trend
+  question: Is DPO drifting?
+  sql: |
+    SELECT month, weighted_dpo, total_payables
+    FROM (
+        SELECT TOP (12)
+               CONCAT(YEAR, '-', RIGHT('0' + CAST(MONTH AS varchar(2)), 2)) AS month,
+               ROUND(WEIGHTED_DPO, 1) AS weighted_dpo,
+               ROUND(TOTAL_PAYABLES, 2) AS total_payables
+        FROM INFORMATION_MART.WEIGHTED_DAYS_PAYABLE_OUTSTANDING_VW
+        ORDER BY YEAR DESC, MONTH DESC
+    ) last12
+    ORDER BY month
+  use_as_onboarding_question: true
+  verified_by: ProcureSpendIQ curated analysis
+  verified_at: '2026-12-02'
+- name: compliance_gap
+  question: Where is spend going off-contract?
+  sql: |
+    SELECT TOP (25)
+           COALESCE(PURCHASING_ORG, 'UNASSIGNED') AS purchasing_org,
+           COMPLIANCE_FINDING AS compliance_finding,
+           COUNT(*) AS invoice_count,
+           ROUND(SUM(COALESCE(INVOICE_AMOUNT_LOCAL, 0)), 2) AS amount
+    FROM INFORMATION_MART.SPEND_COMPLIANCE_WORKLIST_VW
+    GROUP BY COALESCE(PURCHASING_ORG, 'UNASSIGNED'), COMPLIANCE_FINDING
+    ORDER BY amount DESC
+  use_as_onboarding_question: true
+  verified_by: ProcureSpendIQ curated analysis
+  verified_at: '2026-12-02'
+- name: top_vendors_by_spend
+  question: Who are our top 10 vendors by spend?
+  sql: |
+    SELECT TOP (10) VENDOR_ID, VENDOR_NAME, ROUND(TOTAL_SPEND, 2) AS total_spend,
+           SPEND_SHARE_PCT, RISK_BAND
+    FROM INFORMATION_MART.VENDOR_RISK_PROFILE_VW
+    ORDER BY TOTAL_SPEND DESC
+  use_as_onboarding_question: false
+  verified_by: Fabric port (review before certifying)
+  verified_at: '2026-12-02'
+- name: monthly_spend_trend
+  question: How has monthly spend trended over the last 12 months?
+  sql: |
+    SELECT CONVERT(char(7), POSTING_DATE, 126) AS month,
+           ROUND(SUM(CASE WHEN IS_CANCELLED = 0 THEN COALESCE(INVOICE_AMOUNT_LOCAL, 0) ELSE 0 END), 2) AS spend,
+           COUNT(*) AS invoice_count
+    FROM INFORMATION_MART.INVOICE_360_VW
+    WHERE POSTING_DATE >= DATEADD(month, -12, CAST(GETDATE() AS date))
+    GROUP BY CONVERT(char(7), POSTING_DATE, 126)
+    ORDER BY month
+  use_as_onboarding_question: false
+  verified_by: Fabric port (review before certifying)
+  verified_at: '2026-12-02'
+- name: overdue_by_vendor
+  question: Which vendors have the most overdue exposure?
+  sql: |
+    SELECT TOP (15) VENDOR_ID, VENDOR_NAME,
+           COUNT(*) AS overdue_invoices,
+           ROUND(SUM(COALESCE(INVOICE_AMOUNT_LOCAL, 0)), 2) AS overdue_exposure
+    FROM INFORMATION_MART.INVOICE_360_VW
+    WHERE IS_OPEN = 1 AND DAYS_UNTIL_DUE < 0
+    GROUP BY VENDOR_ID, VENDOR_NAME
+    ORDER BY overdue_exposure DESC
+  use_as_onboarding_question: false
+  verified_by: Fabric port (review before certifying)
+  verified_at: '2026-12-02'
+- name: spend_by_category
+  question: What is our spend by category?
+  sql: |
+    SELECT TOP (25) COALESCE(SPEND_CATEGORY, 'UNASSIGNED') AS spend_category,
+           ROUND(SUM(COALESCE(INVOICE_AMOUNT_LOCAL, 0)), 2) AS spend,
+           COUNT(*) AS invoice_count
+    FROM INFORMATION_MART.INVOICE_360_VW
+    WHERE IS_CANCELLED = 0
+    GROUP BY COALESCE(SPEND_CATEGORY, 'UNASSIGNED')
+    ORDER BY spend DESC
+  use_as_onboarding_question: false
+  verified_by: Fabric port (review before certifying)
+  verified_at: '2026-12-02'
+custom_instructions: |
+  Generate Microsoft Fabric Warehouse T-SQL only. Always schema-qualify views as INFORMATION_MART.<VIEW>.
+  Never use LIMIT, QUALIFY, ILIKE, NULLS LAST, '::' casts or ordinal GROUP BY; repeat expressions in GROUP BY.
+  Cap rows with TOP (n) or ORDER BY ... OFFSET 0 ROWS FETCH NEXT n ROWS ONLY.
+  Use GETDATE(), DATEADD, DATEDIFF; CONVERT(char(7), <date>, 126) gives YYYY-MM.
+  Flag and integer columns: use AVG(CAST(col AS FLOAT)) for rates and averages.
+  Money is INVOICE_AMOUNT_LOCAL unless the question asks for document currency. Exclude IS_CANCELLED = 1 from spend.
+  'Open' means IS_OPEN = 1; 'overdue' means IS_OPEN = 1 AND DAYS_UNTIL_DUE < 0; 'exception' means EXCEPTION_CODE <> 'NONE'.
+  Default period filter uses POSTING_DATE. Prefer the worklist views for queue questions and INVOICE_360_VW for invoice KPIs.
+  Return business-readable aliases in snake_case and order by the main measure descending.

@@ -126,7 +126,9 @@ SQL:"""
     return sql
 
 
-def validate_sql(sql: str) -> str:
+def validate_sql(sql: str, require_row_cap: bool = True) -> str:
+    """``require_row_cap=False`` is only used for verified queries from the
+    semantic model (curated aggregates); execute_sql still caps the rows."""
     s = sql.strip().rstrip(";").strip()
 
     if not s:
@@ -155,7 +157,7 @@ def validate_sql(sql: str) -> str:
 
     top_match = _TOP_RE.search(s)
     fetch_match = _FETCH_RE.search(s)
-    if not top_match and not fetch_match:
+    if require_row_cap and not top_match and not fetch_match:
         raise SqlValidationError(
             "Generated SQL has no row cap (TOP n / OFFSET..FETCH NEXT n ROWS ONLY)."
         )
@@ -191,6 +193,13 @@ def run_text_to_sql(question: str, llm_complete) -> dict:
     SqlGenerationError or SqlValidationError/FabricConnectionError on
     failure - the caller (ai_service.copilot_chat) is expected to catch
     these and fall back to the existing keyword-based path."""
+    # A question matching a verified query is answered with that query, as
+    # Cortex Analyst does; it is still validated (read-only, allowed views).
+    verified = schema_catalog.verified_query_for(question)
+    if verified:
+        validated = validate_sql(verified, require_row_cap=False)
+        return {"sql": validated, "rows": execute_sql(validated), "verified": True}
+
     feedback = ""
     last_exc: Exception | None = None
     for attempt in range(2):
