@@ -212,16 +212,13 @@ def call_analyst(question: str, instruction: str = "") -> dict[str, Any]:
     from app.services import text_to_sql
 
     result = text_to_sql.run_text_to_sql(question, lambda p: run_complete(p))
-    rows = result.get("rows") or []
-    text = "" if rows else "No rows in the information mart matched this question."
-    descriptive, prescriptive = split_sections(text)
     return {
-        "text": text,
-        "descriptive": descriptive,
-        "prescriptive": prescriptive,
+        "text": "",
+        "descriptive": "",
+        "prescriptive": "",
         "sql": result.get("sql") or "",
-        "rows": rows,
-        "source": "fabric_text_to_sql",
+        "rows": result.get("rows") or [],
+        "source": "verified_query" if result.get("verified") else "fabric_text_to_sql",
     }
 
 

@@ -1,4 +1,4 @@
-"""Copilot and Agent Console logic for Procure2Pay (Microsoft Fabric).
+​"""Copilot and Agent Console logic for Procure2Pay (Microsoft Fabric).
 
 Functional port of the Snowflake reference ``ai_service.py``: same quick
 analyses, prompts, heuristics, agent catalog, dispositions and response
@@ -68,6 +68,8 @@ COPILOT_DIRECTIVE = (
     "You are ProcureSpendIQ Copilot for AP, treasury and procurement.\n"
     "Ignore any 'interpretation of your question' or 'verified query' phrasing.\n"
     "Write a real analysis from the Facts JSON only.\n"
+    "The first sentence must answer the user's exact question. If the facts do not answer it, "
+    "say so plainly instead of analysing something else.\n"
     "Format the answer with EXACTLY these two markdown sections and nothing before them:\n"
     "**Descriptive:** 2-4 sentences. Name the biggest categories, vendors or exceptions, "
     "include amounts and shares, and say what the pattern means. "
@@ -82,7 +84,9 @@ AGENT_OUTPUT_DIRECTIVE = (
     "Respond with EXACTLY these four markdown headings, in this order, and nothing else:\n\n"
     "### ASSESSMENT\n"
     "2-3 sentences stating the problem with concrete facts from the JSON - ids, vendor, "
-    "amounts, ages, variance percentages. Never leave this empty.\n\n"
+    "amounts, ages, variance percentages. Never leave this empty. If the facts are not enough "
+    "to decide, say exactly which fact is missing and pick the most cautious allowed disposition. "
+    "Never invent ids, amounts, dates or clauses.\n\n"
     "### RECOMMENDATION\n"
     "One line starting with an ALL-CAPS disposition, then a colon, then the justification. "
     "Use one of the dispositions listed for this agent.\n\n"
@@ -466,8 +470,6 @@ def _finalize_copilot(result: dict, question: str) -> dict:
 
     if (thin_presc or not presc) and rows:
         presc = _default_prescriptive_from_rows(rows, question)
-    elif not presc:
-        presc = _default_prescriptive_from_rows(rows, question)
 
     out["descriptive"] = desc
     out["prescriptive"] = presc
@@ -709,6 +711,120 @@ def run_analysis(key: str, persona: str = "ADMIN", user: str = "UNKNOWN") -> dic
 # Copilot - free-text chat
 # ---------------------------------------------------------------------------
 
+COPILOT_SCOPE = (
+    "ProcureSpendIQ answers questions about this company's procure-to-pay (accounts payable) data in "
+    "Microsoft Fabric: supplier invoices, spend and spend categories, open/overdue payables, invoice "
+    "exceptions and three-way match, payment runs and payment timing, early-payment discounts, cash "
+    "commitment and cash-flow forecast, days payable outstanding (DPO), on-time/late/partial payments, "
+    "payment cycle time, accruals, duplicate invoices and double payments, GR/IR reconciliation, purchase "
+    "orders and deliveries, vendor risk, performance and concentration, spend compliance and non-PO spend, "
+    "companies, plants and regions, and P2P policy."
+)
+
+_ROUTER_PROMPT = """You route questions for an accounts-payable analytics assistant.
+
+Scope: {scope}
+
+Recent conversation (may be empty; Assistant lines are earlier answers):
+{history}
+
+Latest user message: {question}
+
+Classify the latest message and reply with ONE JSON object only, no markdown:
+{{"intent": "data" | "out_of_scope" | "greeting" | "clarify",
+  "standalone_question": "<the question rewritten to stand alone, or the original text>",
+  "reason": "<one short sentence>",
+  "clarifying_question": "<only when intent is clarify>"}}
+
+Rules:
+- "data": anything that could be answered from the procure-to-pay data in scope, including broad
+  questions such as "how are we doing" or "what should I focus on". Prefer "data" when unsure.
+- A follow-up ("now only for company 1000", "and last month?", "why?") is "data": rewrite it into a
+  complete standalone question using the conversation. Do not copy earlier answers into it.
+- If the message is already standalone, return it unchanged as standalone_question.
+- "out_of_scope": general knowledge, weather, geography, news, people, coding, maths, jokes, personal
+  advice, or business areas not in scope (for example sales orders, inventory, HR, payroll, marketing).
+  reason: say briefly what the question is about.
+- "greeting": hello, thanks, who are you, what can you do, help.
+- "clarify": only when the message is too vague to act on even with the conversation
+  (for example "what about that?" with no history). Ask one short clarifying_question.
+"""
+
+_GREETING_RE = re.compile(
+    r"^\s*(hi|hello|hey|hii+|good (morning|afternoon|evening)|thanks?|thank you|ok(ay)?|cool|bye)[\s!.?]*$",
+    re.IGNORECASE,
+)
+
+_SUGGESTED_QUESTIONS = (
+    "Which vendors have the most overdue exposure?",
+    "What discount are we about to lose?",
+    "Where is AP stuck?",
+    "How has monthly spend trended over the last 12 months?",
+    "Are we paying too early? Compare DPO with the on-time payment rate.",
+)
+
+
+def _history_for_router(short_memory: str | None, question: str) -> str:
+    """Last few turns, each clipped, without repeating the current question."""
+    if not short_memory:
+        return "(none)"
+    lines = []
+    for block in re.split(r"\n\s*\n", short_memory.strip()):
+        block = " ".join(block.split())
+        if not block or block.lower() == f"user: {question}".lower():
+            continue
+        lines.append(block[:400] + ("..." if len(block) > 400 else ""))
+    return "\n".join(lines[-5:]) or "(none)"
+
+
+def _route_question(question: str, short_memory: str | None) -> dict[str, str]:
+    """Decide what kind of message this is before touching data."""
+    if _GREETING_RE.match(question):
+        return {"intent": "greeting", "standalone_question": question, "reason": ""}
+    prompt = _ROUTER_PROMPT.format(
+        scope=COPILOT_SCOPE, history=_history_for_router(short_memory, question), question=question
+    )
+    try:
+        raw = run_complete(prompt)
+        match = re.search(r"\{.*\}", raw, re.S)
+        route = json.loads(match.group(0)) if match else {}
+    except Exception:
+        log.warning("Copilot question routing failed; treating as a data question", exc_info=True)
+        route = {}
+    intent = str(route.get("intent") or "data").strip().lower()
+    if intent not in ("data", "out_of_scope", "greeting", "clarify"):
+        intent = "data"
+    return {
+        "intent": intent,
+        "standalone_question": str(route.get("standalone_question") or question).strip() or question,
+        "reason": str(route.get("reason") or "").strip(),
+        "clarifying_question": str(route.get("clarifying_question") or "").strip(),
+    }
+
+
+def _suggestions(header: str = "Questions I can answer") -> str:
+    return f"**{header}:**\n\n" + "\n".join(f"- {q}" for q in _SUGGESTED_QUESTIONS)
+
+
+def _message(source: str, descriptive: str, prescriptive: str = "", sql: str = "",
+             rows: list | None = None, **extra: Any) -> dict:
+    """A Copilot reply that is not a data analysis (same shape the UI renders)."""
+    text = f"**Descriptive:**\n{descriptive}"
+    if prescriptive:
+        text += f"\n\n**Prescriptive:**\n{prescriptive}"
+    return {"text": text, "descriptive": descriptive, "prescriptive": prescriptive,
+            "sql": sql, "rows": rows or [], "source": source, **extra}
+
+
+def _short_error(exc: BaseException, limit: int = 220) -> str:
+    msg = str(exc)
+    raw = re.search(r"\[SQL Server\](.+?)(\(\d+\))?\s*\(SQLExecDirectW\)", msg)
+    if raw:
+        msg = raw.group(1)
+    msg = " ".join(msg.replace("(raw:", "").split())
+    return msg if len(msg) <= limit else msg[: limit - 3] + "..."
+
+
 def copilot_chat(
     question: str,
     persona: str = "ADMIN",
@@ -716,72 +832,123 @@ def copilot_chat(
     short_memory: str | None = None,
     long_memory: str | None = None,
 ) -> dict:
+    """Answer a Copilot message like an assistant that knows its limits.
+
+    1. Route: data question, follow-up (rewritten to stand alone), greeting,
+       out of scope, or too vague.
+    2. Data questions: verified query or Azure OpenAI text-to-SQL on Fabric.
+    3. Say plainly when the data cannot answer, returns nothing, or the query
+       or AI service fails - never substitute an unrelated analysis.
+    """
     question = (question or "").strip()
     if not question:
         raise ValueError("Question is required")
 
-    cache_key = _copilot_cache_key(question, short_memory, long_memory)
+    cache_key = _copilot_cache_key(question, short_memory, None)
     cached = cache_get(cache_key)
-    if isinstance(cached, dict) and (cached.get("descriptive") or cached.get("prescriptive")):
+    if isinstance(cached, dict) and cached.get("rows"):
         return cached
 
-    memory = ""
-    if short_memory:
-        memory += f"\nRecent conversation:\n{short_memory.strip()}\n"
-    if long_memory:
-        memory += f"\nEarlier questions from this user:\n{long_memory.strip()}\n"
-    prompted = f"{memory}Question: {question}\n" if memory else question
+    route = _route_question(question, short_memory)
+    intent = route["intent"]
 
-    result: dict[str, Any]
+    if intent == "greeting":
+        return _message(
+            "help",
+            "I'm ProcureSpendIQ Copilot. I answer questions about your procure-to-pay data in Fabric: "
+            "invoices and spend, overdue payables, exceptions, payment runs, discounts, cash commitment, "
+            "DPO, duplicates, GR/IR, purchase orders and vendor risk. Each answer shows the data and "
+            "the SQL I ran.",
+            _suggestions("Try asking"),
+        )
+    if intent == "out_of_scope":
+        about = f" ({route['reason'].rstrip('.')})" if route["reason"] else ""
+        return _message(
+            "out_of_scope",
+            f"That question is outside what I can answer{about}. I only answer questions about your "
+            "procure-to-pay data in Fabric, such as invoices, payments, discounts, vendors, GR/IR and "
+            "cash, so I haven't run any query for it.",
+            _suggestions(),
+        )
+    if intent == "clarify":
+        return _message(
+            "clarification",
+            route["clarifying_question"] or "Could you say a bit more about what you want to know?",
+            _suggestions("For example"),
+        )
+
+    # Data question. A verified question is matched on the user's own words first.
+    from app.services import schema_catalog, text_to_sql
+
+    standalone = route["standalone_question"]
     try:
-        result = call_analyst(prompted, COPILOT_DIRECTIVE)
-        if not result.get("text") and not result.get("rows"):
-            raise RuntimeError("Analyst returned nothing usable")
+        ask = question if schema_catalog.verified_query_for(question) else standalone
     except Exception:
-        log.warning("Fabric analyst (text-to-SQL) unavailable, using fallback", exc_info=True)
-        result = _copilot_fallback(question)
+        ask = standalone
+    restated = (
+        f" I read your question as: \"{ask}\"." if ask.strip().lower() != question.strip().lower() else ""
+    )
 
-    save_question_history(question, persona, user)
-    result = _finalize_copilot(result, question)
+    try:
+        result = call_analyst(ask, COPILOT_DIRECTIVE)
+    except text_to_sql.QuestionNotAnswerable as exc:
+        return _message(
+            "not_answerable",
+            f"I can't answer that from your Fabric data: {exc.reason.rstrip('.')}.{restated}",
+            _suggestions("Related questions I can answer"),
+        )
+    except text_to_sql.SqlValidationError as exc:
+        log.warning("Copilot SQL rejected for %r: %s", ask, exc)
+        return _message(
+            "query_rejected",
+            "I couldn't build a safe query for this question, so nothing was run. "
+            f"Reason: {_short_error(exc)}.{restated} Try rephrasing it, or name the measure and period "
+            "you want (for example \"overdue amount by vendor this month\").",
+            sql=getattr(exc, "sql", ""),
+        )
+    except text_to_sql.SqlExecutionError as exc:
+        log.warning("Copilot SQL failed in Fabric for %r: %s", ask, exc)
+        return _message(
+            "query_failed",
+            f"The query for this question failed in Fabric: {_short_error(exc)}.{restated} "
+            "Try rephrasing it; if it keeps failing, the view it needs may have a data problem.",
+            sql=getattr(exc, "sql", ""),
+        )
+    except schema_catalog.SchemaCatalogError as exc:
+        return _message("schema_unavailable",
+                        f"I can't reach the Fabric schema right now: {_short_error(exc)}. Please try again shortly.")
+    except Exception as exc:  # Azure OpenAI or Fabric connection problems
+        log.warning("Copilot could not answer %r", ask, exc_info=True)
+        if "fabric" in type(exc).__name__.lower() or "Fabric" in str(exc)[:80]:
+            detail = "the Fabric connection failed"
+        else:
+            detail = "the AI service (Azure OpenAI) is not responding"
+        return _message(
+            "service_unavailable",
+            f"I couldn't answer right now because {detail}: {_short_error(exc)}. "
+            "The dashboards and quick analyses still work; please try the question again shortly.",
+        )
+
+    rows = result.get("rows") or []
+    if not rows:
+        return _message(
+            "no_data",
+            "The query ran on Fabric but returned no rows, so there is nothing matching this question."
+            f"{restated} The filters may be too narrow (period, vendor, company or status), or there "
+            "is genuinely no such activity.",
+            "- Widen the period or remove a filter and ask again.\n"
+            "- Check the SQL below to see exactly what was searched.",
+            sql=result.get("sql") or "",
+        )
+
+    save_question_history(ask, persona, user)
+    result = _finalize_copilot(result, ask)
+    if restated:
+        result["descriptive"] = f"**Question read as:** {ask}\n\n{result.get('descriptive') or ''}"
+        result["text"] = f"**Descriptive:**\n{result['descriptive']}\n\n**Prescriptive:**\n{result.get('prescriptive') or ''}"
     if result.get("descriptive") or result.get("prescriptive"):
         cache_set(cache_key, result)
     return result
-
-
-def _copilot_fallback(question: str) -> dict:
-    """Answer from a fixed snapshot when the Fabric analyst is unavailable."""
-    snapshot = run_query(
-        f"""
-        SELECT
-            ROUND(SUM(CASE WHEN IS_OPEN = 1 THEN COALESCE(INVOICE_AMOUNT_LOCAL, 0) ELSE 0 END), 2) AS open_exposure,
-            SUM(CASE WHEN IS_OPEN = 1 THEN 1 ELSE 0 END) AS open_invoices,
-            ROUND(SUM(CASE WHEN IS_OPEN = 1 AND DAYS_UNTIL_DUE < 0
-                           THEN COALESCE(INVOICE_AMOUNT_LOCAL, 0) ELSE 0 END), 2) AS overdue_exposure,
-            SUM(CASE WHEN IS_OPEN = 1 AND EXCEPTION_CODE <> 'NONE' THEN 1 ELSE 0 END) AS exception_invoices,
-            ROUND(AVG(CAST(DAYS_TO_PAY AS FLOAT)), 1) AS avg_days_to_pay,
-            ROUND(AVG(CAST(PAID_ON_TIME AS FLOAT)) * 100, 1) AS on_time_payment_pct
-        FROM {INVOICE_VW}
-        """
-    )
-    policy = _policy_block(None, question, 3)
-    text = ""
-    try:
-        text = run_complete(
-            f"{COPILOT_DIRECTIVE}\nQuestion: {question}\n"
-            f"Facts (JSON): {_facts(snapshot)}\n"
-            f"Policy excerpts:\n{policy}\n"
-        )
-    except Exception:
-        log.warning("Azure OpenAI fallback completion failed", exc_info=True)
-    descriptive, prescriptive = split_sections(text)
-    return {
-        "text": text,
-        "descriptive": descriptive or text,
-        "prescriptive": prescriptive,
-        "sql": "",
-        "rows": snapshot,
-        "source": "fallback_snapshot",
-    }
 
 
 # ---------------------------------------------------------------------------
