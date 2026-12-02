@@ -69,6 +69,19 @@ class SqlValidationError(RuntimeError):
     """Generated SQL failed a safety check and was never sent to Fabric."""
 
 
+class QuestionNotAnswerable(SqlGenerationError):
+    """The model judged that the curated views do not hold the data the
+    question needs. ``reason`` says what is missing, for the user."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class SqlExecutionError(RuntimeError):
+    """Generated SQL passed validation but failed in Fabric on every attempt."""
+
+
 def _strip_code_fence(text: str) -> str:
     t = text.strip()
     if t.startswith("```"):
@@ -110,7 +123,9 @@ Rules (all mandatory):
   GROUP BY (no ordinal GROUP BY 1).
 - 0/1 flag and integer columns: use AVG(CAST(col AS FLOAT)) for averages / rates.
 - Prefer aggregated answers (GROUP BY with SUM/COUNT) and order by the main measure DESC.
-- If the question can't be answered from the tables above, output exactly: NO_QUERY
+- If the views above do not hold the data the question needs, do not guess and do not
+  answer a different question. Output exactly one line:
+  NO_QUERY: <one short sentence naming the data that is missing>
 {retry}
 Question: {question}
 
@@ -121,8 +136,11 @@ SQL:"""
         raise SqlGenerationError(f"LLM call failed: {exc}") from exc
 
     sql = _strip_code_fence(raw or "")
-    if not sql or sql.strip().upper() == "NO_QUERY":
-        raise SqlGenerationError("Model reported the question can't be answered from the available schema.")
+    if not sql:
+        raise SqlGenerationError("The model returned an empty response.")
+    if sql.lstrip().upper().startswith("NO_QUERY"):
+        reason = sql.strip()[len("NO_QUERY"):].lstrip(" :-").strip()
+        raise QuestionNotAnswerable(reason or "The available data does not cover this question.")
     return sql
 
 
@@ -224,4 +242,11 @@ def run_text_to_sql(question: str, llm_complete) -> dict:
             continue
         return {"sql": validated, "rows": rows}
     assert last_exc is not None
-    raise last_exc
+    # Keep the last SQL tried so the caller can show the user what failed.
+    last_sql = feedback.split("SQL was:\n", 1)[-1] if "SQL was:" in feedback else ""
+    if isinstance(last_exc, SqlValidationError):
+        last_exc.sql = last_sql  # type: ignore[attr-defined]
+        raise last_exc
+    err = SqlExecutionError(str(last_exc))
+    err.sql = last_sql  # type: ignore[attr-defined]
+    raise err from last_exc

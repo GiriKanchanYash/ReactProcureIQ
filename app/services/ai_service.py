@@ -1,4 +1,4 @@
-​"""Copilot and Agent Console logic for Procure2Pay (Microsoft Fabric).
+"""Copilot and Agent Console logic for Procure2Pay (Microsoft Fabric).
 
 Functional port of the Snowflake reference ``ai_service.py``: same quick
 analyses, prompts, heuristics, agent catalog, dispositions and response
